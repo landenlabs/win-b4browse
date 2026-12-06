@@ -93,8 +93,8 @@ jobs:
           New-Item -ItemType Directory -Path $msixdir -Force | Out-Null
 
           # Identity must match Partner Center > Product identity. Fallbacks only allow a local/test build.
-          $idName    = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'LanDenLabs.B4Browse' }
-          $publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=LanDen Labs' }
+          $idName    = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'LanDenLabs.B4-Browse' }
+          $publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=6814ED37-752E-4806-BC75-6CDF85ABDA72' }
           $pubName   = if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $env:MSIX_PUBLISHER_DISPLAY_NAME } else { 'LanDen Labs' }
           if (-not $env:MSIX_IDENTITY_NAME -or -not $env:MSIX_PUBLISHER) {
             Write-Host '::warning::MSIX_IDENTITY_NAME / MSIX_PUBLISHER repo variables not set - MSIX uses placeholder identity and will be rejected by Partner Center.'

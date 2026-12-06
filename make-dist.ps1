@@ -17,7 +17,7 @@
 param(
     [string]   $Version = '',
     [string[]] $Arch = @('x64', 'arm64'),
-    [string]   $IdentityName = 'LanDenLabs.B4Browse',
+    [string]   $IdentityName = 'LanDenLabs.B4-Browse',
     [string]   $Publisher = 'CN=6814ED37-752E-4806-BC75-6CDF85ABDA72',
     [string]   $PublisherDisplayName = 'LanDen Labs',
     [string]   $OutDir = 'dist-store'

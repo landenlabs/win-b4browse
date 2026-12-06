@@ -37,7 +37,7 @@ namespace B4Browse
 
         public static InstallKind Kind => Detected.Value.Kind;
 
-        /// <summary>MSIX package family name (e.g. "LanDenLabs.B4Browse_abc123xyz"), or null when unpackaged.</summary>
+        /// <summary>MSIX package family name (e.g. "LanDenLabs.B4-Browse_35kfdfhbfb4j0"), or null when unpackaged.</summary>
         public static string? PackageFamilyName => Detected.Value.Pfn;
 
         public static bool IsStore => Kind == InstallKind.Store;

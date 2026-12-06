@@ -28,6 +28,16 @@ namespace B4Browse
         {
             var args = Environment.GetCommandLineArgs();
 
+            // GUI-only "--section <key>" (from the Run-as-Admin relaunch): strip it before the
+            // headless detection below, which treats any other dash argument as a headless run.
+            string? startSection = null;
+            int si = Array.FindIndex(args, a => a.Equals(Elevation.SectionArg, StringComparison.OrdinalIgnoreCase));
+            if (si >= 0)
+            {
+                if (si + 1 < args.Length && !args[si + 1].StartsWith("-")) startSection = args[si + 1];
+                args = args.Where((_, i) => i != si && !(startSection != null && i == si + 1)).ToArray();
+            }
+
             // Crash/exception logging to %LOCALAPPDATA%\B4Browse\logs - before any window exists.
             int tc = Array.FindIndex(args, a => a.Equals("--test-crash", StringComparison.OrdinalIgnoreCase));
             string? crashKind = tc >= 0 ? (tc + 1 < args.Length ? args[tc + 1].ToLowerInvariant() : "ui") : null;
@@ -75,7 +85,7 @@ namespace B4Browse
             ApplicationConfiguration.Initialize();
             Theme.Load();
             Theme.Apply(Theme.Current); // apply saved light/dark mode before any window is shown
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(startSection));
         }
 
         [DllImport("kernel32.dll", SetLastError = true)]

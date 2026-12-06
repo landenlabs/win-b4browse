@@ -42,6 +42,9 @@ namespace B4Browse
                 new GridColumn { Header = "Installed", Width = 95,
                     Text = o => ((InstalledProgram)o).InstalledText,
                     Sort = o => ((InstalledProgram)o).SortDate },
+                new GridColumn { Header = "Change", Width = 70,
+                    Text = o => ((InstalledProgram)o).InstallKind,
+                    FilterKind = ColumnFilterKind.Dropdown },
                 new GridColumn { Header = "Last run", Width = 120,
                     Text = o => ((InstalledProgram)o).LastRunText,
                     Sort = o => ((InstalledProgram)o).LastRunSort },
@@ -69,6 +72,7 @@ namespace B4Browse
                 help: TabHelp.Installed,
                 riskRow: o => o is InstalledProgram p && (Sev.FromDays(p.DaysOld) >= TabSeverity.Caution || p.HasUpdate),
                 onRowContext: o => ShowInstalledMenu(grid, (InstalledProgram)o),
+                calendar: InstalledCalendar,
                 severity: items =>
                 {
                     var s = WorstDays(items, o => (o as InstalledProgram)?.DaysOld);
@@ -77,6 +81,34 @@ namespace B4Browse
                 });
             return grid;
         }
+
+        /// <summary>Installed calendar: per-day count of new installs vs updates (InstallKind), and
+        /// "Installed" for dated programs whose kind can't be told.</summary>
+        private static readonly CalendarSpec InstalledCalendar = new()
+        {
+            Date = o => ((InstalledProgram)o).InstallDate,
+            Series = o => ((InstalledProgram)o).InstallKind is { Length: > 0 } k ? k : "Installed",
+            SeriesOrder = new[]
+            {
+                new CalendarSeries("New",       Color.FromArgb(0, 120, 212),  Color.FromArgb(96, 162, 250)),
+                new CalendarSeries("Updated",   Color.FromArgb(16, 137, 62),  Color.FromArgb(90, 200, 100)),
+                new CalendarSeries("Installed", Color.FromArgb(110, 110, 110), Color.FromArgb(170, 170, 170)),
+            },
+        };
+
+        /// <summary>Patches calendar: per-day count of installed patches by WMI type (Security Update /
+        /// Update / Hotfix ...). Pending updates have no install date and are left off.</summary>
+        private static readonly CalendarSpec PatchesCalendar = new()
+        {
+            Date = o => o is WindowsPatch { Pending: false } p ? p.InstalledOn : null,
+            Series = o => ((WindowsPatch)o).Description is { Length: > 0 } d ? d : "Patch",
+            SeriesOrder = new[]
+            {
+                new CalendarSeries("Security Update", Color.FromArgb(200, 0, 0),    Color.FromArgb(240, 110, 110)),
+                new CalendarSeries("Update",          Color.FromArgb(0, 120, 212),  Color.FromArgb(96, 162, 250)),
+                new CalendarSeries("Hotfix",          Color.FromArgb(118, 84, 168), Color.FromArgb(178, 148, 226)),
+            },
+        };
 
         private static void ShowEnvMenu(Control owner, EnvVariableInfo u)
         {
@@ -367,6 +399,7 @@ namespace B4Browse
                     return any || pending?.RebootRequired == true ? TabSeverity.Caution : TabSeverity.None;
                 },
                 onRowContext: o => ShowPatchMenu(grid, (WindowsPatch)o),
+                calendar: PatchesCalendar,
                 showAllToggle: ("All",
                     "Off: installed patches and pending Windows updates.  On: also list optional driver updates.",
                     o => o is WindowsPatch p && p.Driver));
@@ -1778,6 +1811,7 @@ namespace B4Browse
                 headerHeight: 100,
                 help: TabHelp.Awake,
                 riskRow: o => o is PowerEventRow p && p.Unexpected,
+                calendar: AwakeCalendar,
                 summary: () =>
                 {
                     var rows = SafetyChecks.GetPowerEvents();
@@ -1788,6 +1822,32 @@ namespace B4Browse
                 },
                 severity: AwakeSeverity);
         }
+
+        /// <summary>Awake calendar: per-day Boot / Wake / Sleep / Shutdown / Unexpected counts. One
+        /// physical transition often logs several events (a boot writes 12 + 6005, a shutdown 1074 +
+        /// 6006 + 13, a dirty power-off 41 + 6008, a classic resume 1 + 107), so each series counts
+        /// only its single canonical Kernel event id - the list still shows every event verbatim.</summary>
+        private static readonly CalendarSpec AwakeCalendar = new()
+        {
+            Date = o => ((PowerEventRow)o).Time,
+            Series = o => ((PowerEventRow)o).EventId switch
+            {
+                12 => "Boot",
+                107 or 507 => "Wake",
+                42 or 506 => "Sleep",
+                13 => "Shutdown",
+                41 => "Unexpected",
+                _ => null,   // duplicate signals of the same transition (1, 6005, 6006, 1074, 6008)
+            },
+            SeriesOrder = new[]
+            {
+                new CalendarSeries("Boot",       Color.FromArgb(0, 120, 212),  Color.FromArgb(96, 162, 250)),
+                new CalendarSeries("Wake",       Color.FromArgb(16, 137, 62),  Color.FromArgb(90, 200, 100)),
+                new CalendarSeries("Sleep",      Color.FromArgb(118, 84, 168), Color.FromArgb(178, 148, 226)),
+                new CalendarSeries("Shutdown",   Color.FromArgb(110, 110, 110), Color.FromArgb(170, 170, 170)),
+                new CalendarSeries("Unexpected", Color.FromArgb(200, 0, 0),    Color.FromArgb(240, 110, 110), risk: true),
+            },
+        };
 
         private static TabSeverity AwakeSeverity(System.Collections.Generic.IReadOnlyList<object> items)
         {

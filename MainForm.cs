@@ -36,6 +36,7 @@ namespace B4Browse
         private Font _navBoldFont = null!;             // category-row font (owner-draw)
         private Font _navBadgeFont = null!;            // small right-aligned count badge (owner-draw)
         private ResultsView _scanView = null!;
+        private bool _runStartOnShown;        // started on a non-scan section (elevated relaunch): load it on show
         private readonly BusyOverlay _emailBusy = new();
         private Panel _toolbar = null!;
         private Panel _introHost = null!;
@@ -64,7 +65,9 @@ namespace B4Browse
         private Label _scaleLabel = null!;
         private Button _scalePlus = null!;
 
-        public MainForm()
+        /// <param name="startSection">Catalog key of the section to open instead of the Safety Scan
+        /// (the elevated relaunch passes the section the user was on).</param>
+        public MainForm(string? startSection = null)
         {
             // Version and build date come from AppInfo, which set-version.ps1 keeps in sync.
             Text = $"B4-Browse - Chrome Safety Check - {AppInfo.Version} - LanDen Labs  {AppInfo.BuildDate}";
@@ -340,6 +343,14 @@ namespace B4Browse
 
             // Build + select the Safety Scan section by default (sets _scanView, wires Completed).
             ShowSection(Catalog.Find("scan")!);
+            // Elevated relaunch: reopen the section the user was on (the scan view is still built
+            // above so the verdict banner has its source).
+            if (startSection != null && Catalog.Find(startSection) is { BuildView: not null } start
+                && !ReferenceEquals(start, _current))
+            {
+                ShowSection(start);
+                _runStartOnShown = true;
+            }
             SelectNodeFor(_current!);
 
             UpdateBanner(); // initial banner for the active (Safety Scan) section
@@ -617,7 +628,7 @@ namespace B4Browse
         private void RelaunchAsAdmin()
         {
             if (Elevation.IsAdmin) return;
-            if (Elevation.RelaunchAsAdmin()) Application.Exit();
+            if (Elevation.RelaunchAsAdmin(_current?.Key)) Application.Exit();
         }
 
         // Wi-Fi network name shown in the indicator ("salem connected"). Looked up via netsh on a
@@ -964,6 +975,10 @@ namespace B4Browse
             base.OnShown(e);
             Theme.ApplyScrollbarTheme(this);   // initial native-scrollbar theme (handles now exist)
             if (AppSettings.AutoLoad) _ = _scanView.RunAsync(); // auto-run the initial tab
+            // Reopened after Run as Admin: load that panel now (the user elevated to see it).
+            if (_runStartOnShown && _current != null && _views.TryGetValue(_current, out var sv)
+                && sv is ITabView st && !st.HasRun)
+                _ = st.RunAsync();
             LoadPatchDate();          // fill the toolbar "Patched:" readout off the UI thread
             _ = System.Threading.Tasks.Task.Run(CollectHistorySnapshot); // background history snapshot
         }

@@ -334,6 +334,11 @@ namespace B4Browse
             "Caption) is often missing or points only at the support home page, so a search is used " +
             "instead because it reliably lands on a description of the update.\n" +
             "\n" +
+            "# Calendar\n" +
+            "The Calendar button shows a month calendar with the number of patches installed each day, " +
+            "split by type (Security Update / Update / Hotfix). Pending updates have no install date and " +
+            "are not shown. Click a day to list just that day's patches.\n" +
+            "\n" +
             "# Right-click a row\n" +
             "- Search the web for this update - the same reliable web search as the Lookup column.\n" +
             "- Open Microsoft Update Catalog - the authoritative catalog listing for the KB.\n" +
@@ -578,6 +583,11 @@ namespace B4Browse
             "\n" + Recency +
             "\n" +
             "# Columns\n" +
+            "- Change - 'New' (first install) or 'Updated' (an upgrade over an existing install) for the " +
+            "Installed date. Most installers rewrite that date on every upgrade, so it is compared with the " +
+            "install folder's creation time: a folder more than a day older than the date means an update. " +
+            "Best-effort - blank when there is no date or folder, and an installer that deletes and recreates " +
+            "its folder on upgrade reads as 'New'.\n" +
             "- Last run - the last time this program's executable was launched, from the Windows PCA " +
             "launch log (appcompat\\pca). Matched by executable path (the program's exe, or any exe under " +
             "its install folder), so it is blank when there is no match - the log only records " +
@@ -588,6 +598,8 @@ namespace B4Browse
             "\n" +
             "# Special actions\n" +
             "- Apps & features... - opens the Windows Settings page.\n" +
+            "- Calendar - a month calendar of each day's New / Updated installs ('Installed' when the kind " +
+            "can't be told). Click a day to list just its programs; the filter bar applies to the calendar too.\n" +
             "- Scan (per row) - verify the program's executable signature or look it up on VirusTotal " +
             "(registry entries only; winget-only rows have no exe path to scan).\n" +
             "- Right-click a row for actions (open location, copy path, search the web).\n" +
@@ -680,6 +692,15 @@ namespace B4Browse
             "- Gap - time since the previous event, i.e. how long the machine spent in the prior state.\n" +
             "- Event ID - the raw System-log event id (1, 42, 107, 506/507, 12/13, 41, 6008 ...) for " +
             "correlating against Event Viewer or the power-events.ps1 helper script.\n" +
+            "\n" +
+            "# Calendar\n" +
+            "The Calendar button swaps the list for a month calendar with each day's count of Boot, Wake, " +
+            "Sleep, Shutdown and Unexpected power-off; a day with an unexpected power-off is tinted. One " +
+            "transition often logs several events, so each count uses a single event id (Boot 12, Wake " +
+            "107/507, Sleep 42/506, Shutdown 13, Unexpected 41) - the list itself still shows every event. " +
+            "Hover a day for its breakdown; click it to list just that day (click the day chip in the " +
+            "toolbar, or Clear, to show all days again). Mouse wheel or PageUp/PageDown change month, Home " +
+            "returns to today. The filter bar applies to the calendar too.\n" +
             "\n" +
             "# What can wake this PC (header)\n" +
             "Above the table is a summary of what is allowed to wake the machine, each with a link to " +

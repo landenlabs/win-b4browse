@@ -79,6 +79,13 @@ The whole app is built on one small data model and a single declarative catalog:
   menus: verify signature, VirusTotal-by-hash, copy path, open the relevant Windows
   console, etc.). One `ShowXxxMenu` per item type.
 - **`SortableGrid.cs`** — custom sortable, themeable grid control used by the tabs.
+- **`CalendarView.cs`** — general-purpose owner-drawn month calendar showing per-day counts per
+  series (`CalendarSpec`: `Date` + `Series` funcs over the row objects, `CalendarSeries` legend/colours;
+  a `null` series skips a row). Give any grid tab a List ↔ Calendar toggle by passing
+  `calendar: spec` to `SortableGrid`; the calendar counts the rows that pass the filter bar / All toggle,
+  and clicking a day filters the list to that day. Used by Awake, Patches and Installed
+  (`TabViews.AwakeCalendar` / `PatchesCalendar` / `InstalledCalendar`). Installed's New/Updated split
+  is `SafetyChecks.ClassifyInstallKind` (registry InstallDate vs install-folder creation time).
 - **`TabHelp.cs` / `TabSeverity.cs` / `Help.cs` / `AboutForm.cs` / `BusyOverlay.cs`** —
   per-tab help text, severity legend, help/about dialogs, busy overlay.
 - **`ErrorLogDialog.cs`** — modal viewer for `ErrorLog`: a themed ListView of background-action
@@ -122,7 +129,9 @@ Virus tab uses `DefenderModels.cs`: `DefenderStatusSummary` (WMI state), `Threat
 `ScanHistoryRecord` (parsed events), and `DefenderTimelineRow` (the merged grid row).
 
 ### Helpers
-- `Elevation.cs` — admin/elevation detection.
+- `Elevation.cs` — admin/elevation detection. `RelaunchAsAdmin(key)` passes `--section <key>` so the
+  elevated instance reopens (and loads) the panel the user was on; `Program` strips that GUI-only arg
+  before its "any dash arg = headless" check.
 - `EmbeddedAssets.cs` — load embedded icon/images (works inside the single-file exe).
 - `InfAnalyzer.cs` — parse/analyze driver `.inf` files (driver tab "Analyze INF").
 - `ReportMailer.cs` — "Email this tab (Chrome)".

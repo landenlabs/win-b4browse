@@ -912,6 +912,7 @@ namespace B4Browse
                 p.SortDate = d ?? DateTime.MinValue;
                 p.DaysOld = d != null ? Math.Max(0, (int)(DateTime.Now - d.Value).TotalDays) : null;
                 p.InstalledText = d != null ? d.Value.ToString("yyyy-MM-dd") : "—";
+                (p.InstallKind, p.FolderCreated) = ClassifyInstallKind(p, d);
 
                 list.Add(p);
             }
@@ -919,6 +920,48 @@ namespace B4Browse
             EnrichWithWinget(list);
             MergeLastRun(list);
             return list;
+        }
+
+        /// <summary>
+        /// Tells a fresh install from an upgrade. Most installers rewrite the Uninstall key's
+        /// InstallDate on every upgrade, so that date alone means "installed or updated on". The
+        /// install folder, though, is normally created once and kept: when it predates the
+        /// InstallDate by more than a day the date is an update; when it was created on (or around)
+        /// that day it is a new install. Folder = InstallLocation, else the resolved exe's directory.
+        /// Returns "" when there's no date or no usable folder (a shared root such as Program Files
+        /// itself is ignored, since its age says nothing about this program).
+        /// </summary>
+        private static (string Kind, DateTime? FolderCreated) ClassifyInstallKind(InstalledProgram p, DateTime? installed)
+        {
+            if (installed is not { } when) return ("", null);
+            string? dir = null;
+            try
+            {
+                string loc = p.InstallLocation.Trim().Trim('"').TrimEnd('\\');
+                if (loc.Length > 0 && Directory.Exists(loc)) dir = loc;
+                else if (p.ExePath != null) dir = Path.GetDirectoryName(p.ExePath);
+                if (dir == null || !Directory.Exists(dir) || IsSharedRoot(dir)) return ("", null);
+
+                DateTime created = Directory.GetCreationTime(dir);
+                if (created.Year < 1990) return ("", null);
+                return (created.Date < when.Date.AddDays(-1) ? "Updated" : "New", created);
+            }
+            catch { return ("", null); }
+        }
+
+        private static bool IsSharedRoot(string dir)
+        {
+            string d = dir.TrimEnd('\\');
+            foreach (var sf in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86,
+                                       Environment.SpecialFolder.Windows, Environment.SpecialFolder.System,
+                                       Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ApplicationData,
+                                       Environment.SpecialFolder.CommonApplicationData })
+            {
+                string root = Environment.GetFolderPath(sf).TrimEnd('\\');
+                if (root.Length > 0 && d.Equals(root, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs");
+            return d.Equals(programs, StringComparison.OrdinalIgnoreCase) || Path.GetPathRoot(d)?.TrimEnd('\\') == d;
         }
 
         /// <summary>

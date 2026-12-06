@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -66,6 +67,14 @@ namespace B4Browse
         // Extra toolbar buttons, keyed by label, so callers can enable/disable one
         // (e.g. disable "Remove unsupported" while a removal is in flight).
         private readonly Dictionary<string, Button> _extraButtons = new();
+
+        // ---- Optional calendar view (see CalendarView / CalendarSpec) ----- //
+        private readonly CalendarSpec? _calendarSpec;
+        private readonly CalendarView? _calendar;
+        private readonly CheckBox? _calToggle;   // List <-> Calendar
+        private readonly Button? _dayChip;       // "Sun 14-Jun ✕" - clears the day filter
+        private readonly int _statusLeftBase;
+        private DateTime? _dayFilter;            // list restricted to this calendar day
 
         public TabSeverity Severity { get; private set; } = TabSeverity.None;
         public event Action? SeverityChanged;
@@ -130,8 +139,10 @@ namespace B4Browse
             HelpInfo? help = null,
             int headerHeight = 104,
             Func<object, bool>? riskRow = null,
-            Func<object, bool>? dimRow = null)
+            Func<object, bool>? dimRow = null,
+            CalendarSpec? calendar = null)
         {
+            _calendarSpec = calendar;
             _loader = loader;
             _cols = columns;
             _onButton = onButtonClick;
@@ -191,6 +202,32 @@ namespace B4Browse
                     _extraButtons[label] = b;
                     x += b.Width + 6;
                 }
+            }
+
+            if (calendar != null)
+            {
+                // List <-> Calendar toggle, plus a chip (hidden until a calendar day is clicked) that
+                // shows / clears the active day filter.
+                _calToggle = new CheckBox
+                {
+                    Text = calendar.ButtonLabel, Appearance = Appearance.Button,
+                    Height = 28, Top = 6, Left = x, TextAlign = ContentAlignment.MiddleCenter,
+                    Width = TextRenderer.MeasureText(calendar.ButtonLabel, Font).Width + 28,
+                    FlatStyle = FlatStyle.System,
+                };
+                _toggleTip.SetToolTip(_calToggle, "Switch between the list and a month calendar of these items");
+                _calToggle.CheckedChanged += (_, _) => ShowCalendar(_calToggle.Checked);
+                top.Controls.Add(_calToggle);
+                x += _calToggle.Width + 6;
+
+                _dayChip = new Button
+                {
+                    Height = 28, Top = 6, Left = x, Visible = false, FlatStyle = FlatStyle.System,
+                };
+                _toggleTip.SetToolTip(_dayChip, "Showing one calendar day - click to show all days");
+                _dayChip.Click += (_, _) => SetDayFilter(null);
+                top.Controls.Add(_dayChip);
+                _statusLeftBase = x;
             }
 
             _status = new Label
@@ -291,6 +328,12 @@ namespace B4Browse
             _grid.Resize += (_, _) => { if (_grid.Rows.Count == 0) _grid.Invalidate(); };   // re-center the hint
 
             Controls.Add(_grid);
+            if (calendar != null)
+            {
+                _calendar = new CalendarView(calendar) { Visible = false };
+                _calendar.DayActivated += day => { SetDayFilter(day); if (_calToggle != null) _calToggle.Checked = false; };
+                Controls.Add(_calendar);
+            }
             if (_headerInfo != null)
             {
                 _headerPanel = new Panel { Dock = DockStyle.Top, Height = headerHeight, BackColor = Theme.Surface };
@@ -420,6 +463,35 @@ namespace B4Browse
         public void SetExtraButtonEnabled(string label, bool enabled)
         {
             if (_extraButtons.TryGetValue(label, out var b)) b.Enabled = enabled;
+        }
+
+        /// <summary>Swaps the list for the month calendar (or back). The column filters and the "All"
+        /// toggle still apply to what the calendar counts; entering the calendar drops any day filter.</summary>
+        private void ShowCalendar(bool on)
+        {
+            if (_calendar == null) return;
+            if (on && _dayFilter != null) SetDayFilter(null);
+            _calendar.Visible = on;
+            _grid.Visible = !on;
+            if (on) _calendar.Focus();
+        }
+
+        /// <summary>Restricts the list to one calendar day (null = all days) and shows / hides the
+        /// toolbar chip that clears it.</summary>
+        private void SetDayFilter(DateTime? day)
+        {
+            _dayFilter = day?.Date;
+            if (_dayChip != null)
+            {
+                _dayChip.Visible = _dayFilter != null;
+                if (_dayFilter is { } d)
+                {
+                    _dayChip.Text = d.ToString("ddd d-MMM", CultureInfo.CurrentCulture) + "  ✕";
+                    _dayChip.Width = TextRenderer.MeasureText(_dayChip.Text, _dayChip.Font).Width + 24;
+                }
+                _status.Left = (_dayChip.Visible ? _dayChip.Right + 6 : _statusLeftBase) + 4;
+            }
+            Populate();
         }
 
         /// <summary>Keeps the Help button pinned to the right edge of the toolbar.</summary>
@@ -868,7 +940,8 @@ namespace B4Browse
                 if (fc.Box != null) { fc.Box.Text = ""; fc.Compiled = null; fc.Box.BackColor = Theme.Surface; }
             }
             _suspendFilterEvents = false;
-            Populate();
+            if (_dayFilter != null) SetDayFilter(null);   // also repopulates
+            else Populate();
         }
 
         private void Populate()
@@ -877,11 +950,14 @@ namespace B4Browse
             _grid.Rows.Clear();
             bool filtering = _toggle is { Checked: false } && _hideWhenOff != null;
             int shown = 0, total = 0, hiddenByToggle = 0;
+            var forCalendar = _calendar != null ? new List<object>() : null;
             foreach (var item in _items)
             {
                 if (filtering && _hideWhenOff!(item)) { hiddenByToggle++; continue; }
                 total++;
                 if (_filters.Count > 0 && !PassesFilters(item)) continue;
+                forCalendar?.Add(item);
+                if (_dayFilter is { } day && !OnDay(item, day)) continue;
                 shown++;
                 var values = new object[_cols.Length];
                 for (int i = 0; i < _cols.Length; i++)
@@ -913,6 +989,7 @@ namespace B4Browse
             _shownRows = shown;
             _hiddenByToggle = hiddenByToggle;
             _hiddenByFilters = total - shown;
+            if (forCalendar != null) _calendar!.SetItems(forCalendar);
             UpdateSortGlyphs();
             _grid.ResumeLayout();
             _grid.Invalidate();   // repaint the empty-grid message (shown / cleared)
@@ -924,6 +1001,12 @@ namespace B4Browse
                 _filterCount.Text = shown == total ? $"{total} shown" : $"showing {shown} of {total}";
                 LayoutFilterBar();
             }
+        }
+
+        private bool OnDay(object item, DateTime day)
+        {
+            try { return _calendarSpec!.Date(item) is { } d && d.Date == day; }
+            catch { return false; }
         }
 
         /// <summary>

@@ -20,6 +20,15 @@ namespace B4Browse
         /// <summary>Install (or, as a fallback, exe last-modified) date; null if unknown.</summary>
         public DateTime? InstallDate;
 
+        /// <summary>What the <see cref="InstallDate"/> most likely records: "New" (first install),
+        /// "Updated" (an upgrade over an existing install), or "" when it can't be told. Heuristic -
+        /// installers overwrite InstallDate on upgrade, so it compares that date against the
+        /// creation time of the install folder (see SafetyChecks.ClassifyInstallKind).</summary>
+        public string InstallKind = "";
+
+        /// <summary>Creation time of the install folder (approximate first-install date), or null.</summary>
+        public DateTime? FolderCreated;
+
         /// <summary>Sort key for date columns (MinValue when unknown so it sinks to the bottom).</summary>
         public DateTime SortDate;
 

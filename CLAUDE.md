@@ -34,6 +34,11 @@ otherwise the profile-folder age is used as an approximate first-logon proxy).
 `c:\opt\bin`. All runtime assets (icon, brand images, links page) are embedded, so the
 single file is portable.
 
+`make-dist.bat` (wraps `make-dist.ps1`) builds the unsigned Microsoft Store MSIX packages locally
+(x64 + arm64) into `dist-store\B4Browse-<ver>-<arch>-store.msix` for Partner Center upload. It reuses
+`.github/packaging/AppxManifest.xml` + `Assets`, the same as the `publish.yml` MSIX step. Staging goes to
+`msix-layout\`; both folders are git-ignored.
+
 ## Architecture
 
 The whole app is built on one small data model and a single declarative catalog:
@@ -88,6 +93,7 @@ The whole app is built on one small data model and a single declarative catalog:
 | `SafetyChecks.Network.cs` | Router/gateway, upstream resolver, proxy, hosts file |
 | `SafetyChecks.Posture.cs` | Time sync, Windows Security state |
 | `SafetyChecks.System.cs` | OS / patch posture |
+| `SafetyChecks.Updates.cs` | Pending Windows updates + restart-required, from the Windows Update Agent's **offline** (cached) search — feeds the Patches tab header and pending rows; drivers are counted as optional (hidden behind the tab's All toggle) |
 | `SafetyChecks.DnsCache.cs` | Live resolver cache (`ipconfig /displaydns`) + flush |
 | `SafetyChecks.Arp.cs` | ARP cache |
 | `SafetyChecks.ChromePrefs.cs` | Chrome exe integrity, privacy prefs, extensions |
@@ -108,7 +114,7 @@ The whole app is built on one small data model and a single declarative catalog:
 
 ### Row model / DTO classes
 One small record-like class per item type, consumed by the grids:
-`AppActivity`, `ArpEntry`, `ChromeExtension`, `DeviceDriver`, `DnsCacheEntry`, `EventItem`,
+`AppActivity`, `ArpEntry`, `ChromeExtension`, `PendingUpdate` / `PendingUpdateStatus`, `DeviceDriver`, `DnsCacheEntry`, `EventItem`,
 `FirewallRule`, `InstalledProgram`, `PartitionItem`, `ProcessItem`, `RestorePoint`, `ScheduledTaskItem`,
 `ServiceInfo`, `ShellExtension`, `SruNetUsage`, `StartupItem`, `UserAccount`. The Settings tab uses a small matrix model
 instead (`ChromeSettingsMatrix.cs`: `ChromeSettingsMatrix` / `SettingRow` / `ColumnDef`). The
@@ -124,12 +130,17 @@ Virus tab uses `DefenderModels.cs`: `DefenderStatusSummary` (WMI state), `Threat
   `Msi` = exe in `Program Files\B4Browse`, else `Portable`). `UpdateCheck.cs` queries GitHub Releases and
   picks the matching asset (.msi / B4Browse.exe), but is **never** used for Store installs — the About
   dialog hands those off to the Store (`ms-windows-store://downloadsandupdates`), because the Store
-  updates them itself and lags GitHub by its certification time.
+  updates them itself and lags GitHub by its certification time. `InstallSource.StoreProductId`
+  (`9PJ167823G8L`, fixed for the life of the listing) backs the About dialog's "Microsoft Store page"
+  button and the README Store links.
 - `PartitionBaseline.cs` — run-to-run partition fingerprint store (`%LOCALAPPDATA%\B4Browse\partitions.json`):
   first-seen / last-changed / removed per fixed-disk partition + Windows RE state. Updated by both the
   launch-time history snapshot and the Partitions tab (idempotent, locked). Anything new persisted to
   `%LOCALAPPDATA%\B4Browse` must also be listed in `docs/privacy.md`.
 - `ShellExtension.cs` — shell-extension lookup support.
+- `ShellLauncher.cs` — **use this to open any Windows console / settings page / folder** (`ShellLauncher.Open`).
+  It launches off the UI thread (slow `ms-settings:` / `.msc` launches used to freeze the window), plays a
+  click sound, shows an "Opening …" toast at the cursor, and ignores repeat clicks on a target that is still launching.
 - `ErrorLog.cs` — process-wide, thread-safe, bounded in-memory sink for background-action
   failures (`ErrorCategory` Timeout/ParseError/Error, `ErrorEntry`, `Changed` event,
   `Count`/`Snapshot`/`Clear`). No-throw, so logging never perturbs the failure it records. The

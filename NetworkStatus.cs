@@ -41,8 +41,7 @@ namespace B4Browse
         /// <summary>Opens the Windows Settings page for airplane mode / network access.</summary>
         public static void OpenSettings()
         {
-            try { Process.Start(new ProcessStartInfo(SettingsUri) { UseShellExecute = true }); }
-            catch { /* ignore - settings app unavailable */ }
+            ShellLauncher.Open(null, SettingsUri, what: "network settings");
         }
     }
 }

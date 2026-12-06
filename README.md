@@ -24,7 +24,7 @@
 
 It runs a Safety Scan on startup and presents its findings in a left-hand navigator grouped into categories — **Network path**, **Recent changes**, **Accounts & usage**, **Protection**, **Browser**, and **Extras**. Each section is sortable and color-coded by its worst finding, and that color rolls up to its category, so anything that needs attention stands out at a glance. Almost everything is read-only: the few actions that change anything (flush the DNS cache, remove an unsupported extension) are clearly labelled and always ask first.
 
-**Quick links:** [Download](#download) · [Privacy policy](https://landenlabs.github.io/win-b4browse/privacy.html) · [Data-collection scripts](scripts/README.md) · [Report an issue](https://github.com/landenlabs/win-b4browse/issues)
+**Quick links:** [Microsoft Store](https://apps.microsoft.com/detail/9PJ167823G8L) · [Download](#download) · [Privacy policy](https://landenlabs.github.io/win-b4browse/privacy.html) · [Data-collection scripts](scripts/README.md) · [Report an issue](https://github.com/landenlabs/win-b4browse/issues)
 
 ---
 
@@ -155,6 +155,7 @@ A built-in **Links** section collects quick references — Chrome Safety Check, 
 
 **About** (the last item in the navigator, or the **?** button next to *Theme*) shows the version, build date and how this copy was installed, plus:
 
+- **Open Microsoft Store page** — opens the [B4-Browse Store listing](https://apps.microsoft.com/detail/9PJ167823G8L). Store installs open it in the Store app; other installs open it in the browser.
 - **Check for updates** — what it does depends on how B4-Browse was installed:
   - **Microsoft Store:** the Store installs updates automatically. The button opens the Store's *Downloads and updates* page; B4-Browse does not contact GitHub.
   - **MSI installer or portable exe:** asks GitHub for the latest release. If a newer version exists, the button becomes **Download** and fetches the matching file (the `.msi` for an MSI install, `B4Browse.exe` for a portable one), with a link to the release notes.
@@ -168,7 +169,13 @@ A built-in **Links** section collects quick references — Chrome Safety Check, 
 
 ## Download
 
-Windows 10/11, x64. The exe is self-contained: no install or .NET runtime needed.
+Windows 10/11.
+
+[<img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Get it from Microsoft">](https://apps.microsoft.com/detail/9PJ167823G8L?mode=direct)
+
+The **Microsoft Store** version is the easiest way to install. It's available for x64 and arm64 and updates automatically.
+
+You can also download it from GitHub (x64 only). The exe is self-contained: no install or .NET runtime needed.
 
 | Download | What it is |
 | --- | --- |
@@ -231,7 +238,7 @@ All runtime assets (icon, brand image, theme icon, links page) are embedded in t
 
 The version lives in one place, `<Version>` in `B4Browse.csproj`; `set-version.ps1` updates it along with `VERSION` and this README, and the app reads it from the assembly at runtime.
 
-Pushing a `v*` tag runs `.github/workflows/publish.yml`, which attaches `B4Browse.exe`, the portable zip, an MSI and an MSIX to a GitHub release. The MSIX (`B4Browse-<ver>-x64.msix`) is built **unsigned**, for direct upload in Partner Center: the Store signs and hosts it, so no download URL is involved. Its identity comes from the repo Actions variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`, which must match Partner Center > Product identity.
+Pushing a `v*` tag runs `.github/workflows/publish.yml`, which attaches `B4Browse.exe`, the portable zip, an MSI and two MSIX packages (`B4Browse-<ver>-x64.msix` and `B4Browse-<ver>-arm64.msix`) to a GitHub release. The MSIX packages are built **unsigned**, for direct upload in Partner Center: the Store signs and hosts them, so no download URL is involved. Their identity comes from the repo Actions variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_DISPLAY_NAME`, which must match Partner Center > Product identity.
 
 ---
 

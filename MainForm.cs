@@ -620,15 +620,51 @@ namespace B4Browse
             if (Elevation.RelaunchAsAdmin()) Application.Exit();
         }
 
-        /// <summary>Refreshes the left network indicator from the current adapter state.</summary>
-        private void UpdateNetStatus()
+        // Wi-Fi network name shown in the indicator ("salem connected"). Looked up via netsh on a
+        // background thread; null when wired / Wi-Fi off / the SSID is withheld by Windows.
+        private string? _wifiSsid;
+        private bool _ssidQueryRunning, _ssidQueryPending;
+
+        /// <summary>Refreshes the left network indicator from the current adapter state, and (unless
+        /// <paramref name="refreshSsid"/> is false, e.g. a theme repaint) re-reads the Wi-Fi name in the
+        /// background - the label updates again when that finishes.</summary>
+        private void UpdateNetStatus() => UpdateNetStatus(refreshSsid: true);
+
+        private void UpdateNetStatus(bool refreshSsid)
         {
             bool up = NetworkStatus.IsAvailable();
-            _netStatus.Text = up ? "●  Network connected" : "●  Network not available";
+            if (!up) _wifiSsid = null;
+            _netStatus.Text = !up ? "●  Network not available"
+                : _wifiSsid != null ? $"●  {_wifiSsid} connected"
+                : "●  Network connected";
+            _tips.SetToolTip(_netStatus, (_wifiSsid != null ? $"Wi-Fi network \"{_wifiSsid}\"\n" : "") +
+                "Open Windows network / airplane-mode settings");
+            if (up && refreshSsid) RefreshWifiSsid();
             _netStatus.ForeColor = up
                 ? (Theme.IsDark ? Color.FromArgb(90, 200, 100) : Color.FromArgb(0, 140, 0))
                 : (Theme.IsDark ? Color.FromArgb(240, 110, 110) : Color.FromArgb(200, 0, 0));
             LayoutStatusBar();
+        }
+
+        /// <summary>Re-reads the connected Wi-Fi SSID off the UI thread, coalescing the bursts of
+        /// NetworkChange events Windows raises during a reconnect into at most one extra query.</summary>
+        private void RefreshWifiSsid()
+        {
+            if (_ssidQueryRunning) { _ssidQueryPending = true; return; }
+            _ssidQueryRunning = true;
+            Task.Run(SafetyChecks.CurrentWifiSsid).ContinueWith(t =>
+            {
+                if (IsDisposed || !IsHandleCreated) return;
+                BeginInvoke(new Action(() =>
+                {
+                    _ssidQueryRunning = false;
+                    string? ssid = t.IsCompletedSuccessfully ? t.Result : null;
+                    bool changed = ssid != _wifiSsid;
+                    _wifiSsid = ssid;
+                    if (_ssidQueryPending) { _ssidQueryPending = false; UpdateNetStatus(refreshSsid: true); }
+                    else if (changed) UpdateNetStatus(refreshSsid: false);
+                }));
+            }, TaskScheduler.Default);
         }
 
         /// <summary>Updates the "100%" readout from the current <see cref="Theme.FontScale"/>.</summary>
@@ -679,7 +715,7 @@ namespace B4Browse
             _scaleCaption.ForeColor = Theme.Subtle;
             _scaleLabel.ForeColor = Theme.Text;
             UpdateAdminStatus(); // re-tint elevation indicator for the new theme
-            UpdateNetStatus();   // re-tint the network indicator for the new theme
+            UpdateNetStatus(refreshSsid: false);   // re-tint the network indicator for the new theme
             UpdateErrorBadge();  // re-tint the error badge for the new theme
 
             // Explicitly paint every button (toolbar, left panel, and inside each tab view).

@@ -531,12 +531,7 @@ namespace B4Browse
         /// <summary>Opens a settings URI / control panel (e.g. ms-settings:, windowsdefender:, ncpa.cpl).</summary>
         private void OpenUri(string uri)
         {
-            try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
-            catch (Exception ex)
-            {
-                CopyableMessageBox.Show(this, $"Could not open '{uri}': {ex.Message}",
-                    "B4-Browse", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            ShellLauncher.Open(this, uri);
         }
 
         private void OpenHostsFolder()
@@ -547,7 +542,7 @@ namespace B4Browse
                 string arg = File.Exists(path)
                     ? $"/select,\"{path}\""
                     : $"\"{Path.GetDirectoryName(path)}\"";
-                Process.Start(new ProcessStartInfo("explorer.exe", arg) { UseShellExecute = true });
+                ShellLauncher.Open(this, "explorer.exe", arg, "the hosts folder");
             }
             catch (Exception ex)
             {

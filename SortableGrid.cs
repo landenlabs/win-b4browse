@@ -60,6 +60,9 @@ namespace B4Browse
         private readonly Action<object>? _onRowContext;
         private readonly CheckBox? _toggle;
         private readonly Func<object, bool>? _hideWhenOff;
+        // Row counts from the last Populate, for the empty-grid message: rows actually shown,
+        // and rows hidden by the "All" toggle / by the column filters.
+        private int _shownRows, _hiddenByToggle, _hiddenByFilters;
         // Extra toolbar buttons, keyed by label, so callers can enable/disable one
         // (e.g. disable "Remove unsupported" while a removal is in flight).
         private readonly Dictionary<string, Button> _extraButtons = new();
@@ -285,6 +288,7 @@ namespace B4Browse
             _grid.CellContentClick += OnCellClick;
             _grid.CellMouseDown += OnCellMouseDown;
             _grid.Paint += OnGridPaint;
+            _grid.Resize += (_, _) => { if (_grid.Rows.Count == 0) _grid.Invalidate(); };   // re-center the hint
 
             Controls.Add(_grid);
             if (_headerInfo != null)
@@ -515,18 +519,34 @@ namespace B4Browse
             _cts?.Cancel();
         }
 
-        /// <summary>Draws a centered "Press Refresh to load the table" hint over the empty grid
-        /// before the first load. Disappears once the grid has loaded (HasRun = true).</summary>
+        /// <summary>Draws a centered hint over an empty grid: "Press Refresh …" before the first
+        /// load; afterwards, when no rows are visible, "Nothing found" - or, when rows exist but the
+        /// "All" toggle / column filters hide them, a prompt to widen the view.</summary>
         private void OnGridPaint(object? sender, PaintEventArgs e)
         {
-            if (HasRun || _loading) return;
-            const string msg = "Press Refresh to load the table";
+            if (_loading) return;
+            string? msg = !HasRun ? "Press Refresh to load the table" : EmptyMessage();
+            if (msg == null) return;
             using var font = new Font("Segoe UI", 12f, FontStyle.Italic);
-            var sz = e.Graphics.MeasureString(msg, font);
-            float x = (_grid.ClientSize.Width - sz.Width) / 2f;
-            float y = (_grid.ClientSize.Height - sz.Height) / 2f;
+            // Keep it below the column headers and wrap it to the visible width.
+            int top = _grid.ColumnHeadersVisible ? _grid.ColumnHeadersHeight : 0;
+            var area = new RectangleF(8, top, Math.Max(40, _grid.ClientSize.Width - 16),
+                                      Math.Max(20, _grid.ClientSize.Height - top));
+            using var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
             using var brush = new SolidBrush(Theme.Subtle);
-            e.Graphics.DrawString(msg, font, brush, Math.Max(0f, x), Math.Max(0f, y));
+            e.Graphics.DrawString(msg, font, brush, area, fmt);
+        }
+
+        private string? EmptyMessage()
+        {
+            if (_shownRows > 0) return null;
+            if (_items.Count == 0) return "Nothing found";
+
+            var ways = new List<string>(2);
+            if (_hiddenByToggle > 0 && _toggle != null) ways.Add($"choose '{_toggle.Text}'");
+            if (_hiddenByFilters > 0) ways.Add("change filters");
+            if (ways.Count == 0) ways.Add("change filters");
+            return $"Nothing new found - {string.Join(" or ", ways)} to see more";
         }
 
         private string SafeSummary()
@@ -649,20 +669,9 @@ namespace B4Browse
             if (isChrome)
                 try { Clipboard.SetText(uri); } catch { /* clipboard may be busy */ }
 
-            try
-            {
-                var psi = isChrome
-                    ? new ProcessStartInfo("chrome.exe", uri)   // navigates on single-profile setups
-                    : new ProcessStartInfo(uri);
-                psi.UseShellExecute = true;
-                Process.Start(psi);
-            }
-            catch (Exception ex)
-            {
-                CopyableMessageBox.Show(this, $"Could not open '{uri}': {ex.Message}", "B4-Browse",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+            // Launched off the UI thread with click / toast feedback; errors surface in a message box.
+            if (isChrome) ShellLauncher.Open(this, "chrome.exe", uri, "Chrome");   // navigates on single-profile setups
+            else ShellLauncher.Open(this, uri);
 
             if (isChrome)
             {
@@ -867,10 +876,10 @@ namespace B4Browse
             _grid.SuspendLayout();
             _grid.Rows.Clear();
             bool filtering = _toggle is { Checked: false } && _hideWhenOff != null;
-            int shown = 0, total = 0;
+            int shown = 0, total = 0, hiddenByToggle = 0;
             foreach (var item in _items)
             {
-                if (filtering && _hideWhenOff!(item)) continue;
+                if (filtering && _hideWhenOff!(item)) { hiddenByToggle++; continue; }
                 total++;
                 if (_filters.Count > 0 && !PassesFilters(item)) continue;
                 shown++;
@@ -901,8 +910,12 @@ namespace B4Browse
                     }
                 }
             }
+            _shownRows = shown;
+            _hiddenByToggle = hiddenByToggle;
+            _hiddenByFilters = total - shown;
             UpdateSortGlyphs();
             _grid.ResumeLayout();
+            _grid.Invalidate();   // repaint the empty-grid message (shown / cleared)
             if (_autoFitPending) { AutoFitColumns(); _autoFitPending = false; }
             if (IsHandleCreated) Theme.ApplyScrollbarTheme(this);   // scrollbars may have just appeared
 

@@ -115,6 +115,7 @@ namespace B4Browse
 
             audit.WinRe = ReadWinRe(live);
             foreach (var p in live) p.IsWinRe = audit.WinRe.Key.Length > 0 && p.Key == audit.WinRe.Key;
+            ReadBitLocker(live);
 
             if (error.Length == 0)
             {
@@ -283,6 +284,68 @@ namespace B4Browse
                 ErrorLog.Add(ErrorCategory.Error, "Could not read the disk partition layout (WMI Storage).", ex.Message);
             }
             return list.OrderBy(p => p.DiskNumber).ThenBy(p => p.Offset).ToList();
+        }
+
+        // ---- BitLocker --------------------------------------------------- //
+
+        /// <summary>
+        /// Fills <see cref="PartitionItem.BitLocker"/> for every lettered partition. Reads the shell
+        /// property <c>System.Volume.BitLockerProtection</c> (what File Explorer's padlock uses),
+        /// which needs no elevation - unlike WMI <c>Win32_EncryptableVolume</c>. The Shell COM object
+        /// is driven on a private STA thread with a timeout so a hung shell can't stall the audit.
+        /// Partitions without a drive letter (EFI / Recovery / MSR) are left blank.
+        /// </summary>
+        private static void ReadBitLocker(List<PartitionItem> live)
+        {
+            var lettered = live.Where(p => p.DriveLetter.Length > 0).ToList();
+            if (lettered.Count == 0) return;
+
+            var states = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var t = new System.Threading.Thread(() =>
+            {
+                try
+                {
+                    var shellType = Type.GetTypeFromProgID("Shell.Application");
+                    if (shellType == null) return;
+                    dynamic shell = Activator.CreateInstance(shellType)!;
+                    dynamic computer = shell.NameSpace(17);   // ssfDRIVES ("This PC")
+                    foreach (var p in lettered)
+                    {
+                        try
+                        {
+                            dynamic? item = computer.ParseName(p.DriveLetter);
+                            if (item == null) continue;
+                            object? v = item.ExtendedProperty("System.Volume.BitLockerProtection");
+                            int code = v == null ? -1 : Convert.ToInt32(v);
+                            string s = code switch
+                            {
+                                1 => "On",
+                                2 => "Off",
+                                3 => "Encrypting",
+                                4 => "Decrypting",
+                                5 => "Suspended",
+                                6 => "On (locked)",
+                                8 => "Waiting for activation",
+                                _ => "",
+                            };
+                            lock (states) states[p.DriveLetter] = s;
+                        }
+                        catch { /* one drive failing doesn't stop the rest */ }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ErrorLog.Add(ErrorCategory.Error, "Could not read BitLocker state (Shell.Application).", ex.Message);
+                }
+            }) { IsBackground = true, Name = "BitLockerProbe" };
+            t.SetApartmentState(System.Threading.ApartmentState.STA);
+            t.Start();
+            if (!t.Join(8000))
+                ErrorLog.Add(ErrorCategory.Timeout, "BitLocker state query timed out after 8000 ms.");
+
+            lock (states)
+                foreach (var p in lettered)
+                    if (states.TryGetValue(p.DriveLetter, out var s)) p.BitLocker = s;
         }
 
         // ---- Windows RE (ReAgent.xml) ------------------------------------ //
@@ -501,8 +564,9 @@ namespace B4Browse
                 string label = p.Label.Length > 0 ? $" \"{p.Label}\"" : "";
                 string fs = p.FileSystem.Length > 0 ? $" {p.FileSystem}" : "";
                 string flags = p.Flags.Length > 0 ? $"  [{p.Flags}]" : "";
+                string bl = p.BitLocker.Length > 0 ? $"  BitLocker {p.BitLocker}" : "";
                 group.Add(st, where,
-                    $"{letter}{p.TypeText}{fs}{label}  {FormatBytes(p.Size)}{flags}" +
+                    $"{letter}{p.TypeText}{fs}{label}  {FormatBytes(p.Size)}{flags}{bl}" +
                     (p.FirstSeen != null ? $"  first seen {p.FirstSeen:yyyy-MM-dd}" : "") +
                     (p.Note.Length > 0 ? $"  ({p.Note})" : ""));
             }

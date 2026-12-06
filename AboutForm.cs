@@ -17,6 +17,7 @@ namespace B4Browse
         private Label _version = null!;
         private Button _introButton = null!;    // opens the Introduction / welcome Help page
         private Button _repoButton = null!;      // opens the GitHub repository in the browser
+        private Button _storeButton = null!;     // opens the Microsoft Store listing
         private Button _updateButton = null!;    // checks GitHub for a newer release (then offers download)
         private Button _issueButton = null!;     // opens the GitHub Issues page to report a problem
         private LinkLabel _updateStatus = null!; // result line under the update button ("Release notes" link)
@@ -98,6 +99,17 @@ namespace B4Browse
             };
             _repoButton.Click += (_, _) => OpenUrl(UpdateCheck.RepoUrl);
 
+            // Shown for every install type: Store users get the listing (ratings, reviews), others
+            // learn the Store version exists. The Store app opens the listing directly; other installs
+            // use the web URL so it still works where the Store app is removed.
+            _storeButton = new Button
+            {
+                Text = "🛍  Open Microsoft Store page",
+                Cursor = Cursors.Hand,
+            };
+            _storeButton.Click += (_, _) =>
+                OpenUrl(InstallSource.IsStore ? InstallSource.StoreListingUri : InstallSource.StoreWebUrl);
+
             // Store (MSIX) installs are updated by the Microsoft Store, so the button hands off to the
             // Store instead of querying GitHub (see InstallSource / UpdateCheck for why).
             _updateButton = new Button
@@ -161,6 +173,7 @@ namespace B4Browse
             Controls.Add(_version);
             Controls.Add(_introButton);
             Controls.Add(_repoButton);
+            Controls.Add(_storeButton);
             Controls.Add(_updateButton);
             Controls.Add(_issueButton);
             Controls.Add(_updateStatus);
@@ -315,7 +328,8 @@ namespace B4Browse
             int bx = (ClientSize.Width - bw) / 2;
             _introButton.SetBounds(bx, headerBottom + 14, bw, bh);
             _repoButton.SetBounds(bx, _introButton.Bottom + 8, bw, bh);
-            _updateButton.SetBounds(bx, _repoButton.Bottom + 8, bw, bh);
+            _storeButton.SetBounds(bx, _repoButton.Bottom + 8, bw, bh);
+            _updateButton.SetBounds(bx, _storeButton.Bottom + 8, bw, bh);
             _issueButton.SetBounds(bx, _updateButton.Bottom + 8, bw, bh);
             _updateStatus.SetBounds(12, _issueButton.Bottom + 8, ClientSize.Width - 24, 34);
             _legal.SetBounds(12, _updateStatus.Bottom + 6, ClientSize.Width - 24, 34);

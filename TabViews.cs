@@ -101,7 +101,7 @@ namespace B4Browse
                 try {
                     var val = Environment.ExpandEnvironmentVariables(u.Value ?? u.RawValue ?? "");
                     if (Directory.Exists(val)) StartShell(owner, val);
-                    else if (File.Exists(val)) StartShell(owner, $"/select,\"{val}\"");
+                    else if (File.Exists(val)) ShellLauncher.Open(owner, "explorer.exe", $"/select,\"{val}\"", "File Explorer");
                     else CopyableMessageBox.Show(owner.FindForm(), "Path not found: " + val, "Open path", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 } catch (Exception ex) { CopyableMessageBox.Show(owner.FindForm(), "Could not open path: " + ex.Message, "Open path", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
             });
@@ -320,12 +320,15 @@ namespace B4Browse
             var cols = new[]
             {
                 new GridColumn { Header = "Status", Width = 80,
-                    Text = o => Recency(((WindowsPatch)o).DaysOld).Label,
+                    Text = o => PatchStatusLabel((WindowsPatch)o),
                     Sort = o => ((WindowsPatch)o).InstalledOn,
-                    Style = o => RecencyStyle(((WindowsPatch)o).DaysOld) },
-                new GridColumn { Header = "Installed", Width = 120, Text = o => ((WindowsPatch)o).InstalledOn.ToString("yyyy-MM-dd"), Sort = o => ((WindowsPatch)o).InstalledOn },
+                    Style = o => PatchStatusStyle((WindowsPatch)o) },
+                new GridColumn { Header = "Installed", Width = 120,
+                    Text = o => ((WindowsPatch)o).Pending ? "—" : ((WindowsPatch)o).InstalledOn.ToString("yyyy-MM-dd"),
+                    Sort = o => ((WindowsPatch)o).InstalledOn },
 
                 new GridColumn { Header = "HotFix ID", Width = 110, Text = o => ((WindowsPatch)o).HotFixID, Sort = o => ((WindowsPatch)o).InstalledOn },
+                new GridColumn { Header = "Severity", Width = 80, Text = o => ((WindowsPatch)o).Severity },
                 new GridColumn { Header = "Version", Width = 110, Text = o => ((WindowsPatch)o).Version, Sort = o => ((WindowsPatch)o).Version },
                 // The WMI Caption "DocLink" is unreliable (often empty or a generic support-home URL),
                 // so this opens a web search for the KB instead - which always lands on useful info.
@@ -337,15 +340,60 @@ namespace B4Browse
                 new GridColumn { Header = "Description", Fill = 180, Text = o => ((WindowsPatch)o).Description },
                            };
 
+            // The header (run first, on the same worker) queries the Windows Update Agent once;
+            // the loader then merges those pending updates above the installed ones.
+            PendingUpdateStatus? pending = null;
             SortableGrid grid = null!;
             grid = new SortableGrid("Refresh",
-                () => GetPatches().Cast<object>().ToList(),
+                () =>
+                {
+                    var rows = (pending?.Updates ?? new()).Select(PendingRow).ToList();
+                    rows.AddRange(GetPatches());
+                    return rows.Cast<object>().ToList();
+                },
                 cols, defaultSortColumn: 2, defaultAscending: false,
+                extraButtons: new (string, Action)[] { ("Windows Update…", () => StartShell(grid, "ms-settings:windowsupdate")) },
                 help: TabHelp.Patches,
-                severity: items => TabSeverity.None,
-                onRowContext: o => ShowPatchMenu(grid, (WindowsPatch)o));
+                headerInfo: () =>
+                {
+                    pending = SafetyChecks.GetPendingUpdates();
+                    return SafetyChecks.PendingUpdatesGroup(pending);
+                },
+                headerHeight: 112,
+                riskRow: o => o is WindowsPatch p && p.Pending && !p.Driver,
+                severity: items =>
+                {
+                    bool any = items.Any(o => o is WindowsPatch p && p.Pending && !p.Driver);
+                    return any || pending?.RebootRequired == true ? TabSeverity.Caution : TabSeverity.None;
+                },
+                onRowContext: o => ShowPatchMenu(grid, (WindowsPatch)o),
+                showAllToggle: ("All",
+                    "Off: installed patches and pending Windows updates.  On: also list optional driver updates.",
+                    o => o is WindowsPatch p && p.Driver));
             return grid;
         }
+
+        private static WindowsPatch PendingRow(PendingUpdate u) => new()
+        {
+            Pending = true,
+            Driver = u.Driver,
+            Downloaded = u.Downloaded,
+            HotFixID = u.Kb.Length > 0 ? u.Kb : (u.Driver ? "(driver)" : "(update)"),
+            Description = u.Title,
+            Severity = u.Severity,
+            Categories = u.Categories,
+            SizeBytes = u.SizeBytes,
+            Released = u.Released,
+            InstalledOn = DateTime.MaxValue,   // sorts pending rows above every installed patch
+        };
+
+        private static string PatchStatusLabel(WindowsPatch p) =>
+            p.Driver ? "Optional" : p.Pending ? (p.Downloaded ? "Ready" : "Pending") : Recency(p.DaysOld).Label;
+
+        private static (Color Back, Color Fore)? PatchStatusStyle(WindowsPatch p) =>
+            p.Driver ? null
+            : p.Pending ? (p.Severity == "Critical" ? (RedBack, RedFore) : (YelBack, YelFore))
+            : RecencyStyle(p.DaysOld);
 
         private static System.Collections.Generic.List<WindowsPatch> GetPatches()
         {
@@ -381,6 +429,9 @@ namespace B4Browse
             public string HotFixID = ""; public string Description = ""; public DateTime InstalledOn;
             public int DaysOld; public string DocLink = ""; public string Version = "";
             public string InstalledBy = ""; public string FixComments = "";
+            // Pending (not yet installed) update from the Windows Update Agent.
+            public bool Pending; public bool Driver; public bool Downloaded; public string Severity = "";
+            public string Categories = ""; public long SizeBytes; public DateTime? Released;
         }
 
         // The KB number without the "KB" prefix, or "" when the HotFixID isn't a KB entry.
@@ -396,6 +447,7 @@ namespace B4Browse
         {
             string q = p.HotFixID.StartsWith("KB", StringComparison.OrdinalIgnoreCase)
                 ? $"Microsoft Windows patch {p.HotFixID}"
+                : p.Pending ? $"Windows Update {p.Description}"
                 : $"Microsoft Windows patch {p.HotFixID} {p.Description}";
             return "https://www.google.com/search?q=" + HttpUtility.UrlEncode(q);
         }
@@ -413,6 +465,8 @@ namespace B4Browse
             menu.Items.Add("Open Microsoft support article", null, (_, _) =>
                 OpenBrowser("https://support.microsoft.com/help/" + kb))
                 .Enabled = kb.Length > 0;
+            if (p.Pending)
+                menu.Items.Add("Open Windows Update", null, (_, _) => StartShell(owner, "ms-settings:windowsupdate"));
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Show details", null, (_, _) =>
                 CopyableMessageBox.Show(owner.FindForm(), PatchDetails(p),
@@ -425,6 +479,20 @@ namespace B4Browse
         private static string PatchDetails(WindowsPatch p)
         {
             var sb = new StringBuilder();
+            if (p.Pending)
+            {
+                sb.AppendLine($"Update:       {p.Description}");
+                sb.AppendLine($"KB:           {p.HotFixID}");
+                sb.AppendLine($"State:        {(p.Downloaded ? "Downloaded - waiting to install" : "Not yet downloaded")}");
+                if (p.Severity.Length > 0) sb.AppendLine($"Severity:     {p.Severity}");
+                if (p.Categories.Length > 0) sb.AppendLine($"Categories:   {p.Categories}");
+                if (p.SizeBytes > 0) sb.AppendLine($"Max download: {p.SizeBytes / (1024.0 * 1024.0):F1} MB");
+                if (p.Released is DateTime r) sb.AppendLine($"Released:     {r:yyyy-MM-dd}");
+                sb.AppendLine();
+                sb.AppendLine("Source: Windows Update Agent (result of Windows' last update check).");
+                sb.AppendLine("Open Windows Update to download / install it.");
+                return sb.ToString();
+            }
             sb.AppendLine($"HotFix ID:    {p.HotFixID}");
             sb.AppendLine($"Type:         {(p.Description.Length > 0 ? p.Description : "Update")}");
             sb.AppendLine($"Installed on: {p.InstalledOn:yyyy-MM-dd}  ({p.DaysOld} day(s) ago)");
@@ -744,8 +812,7 @@ namespace B4Browse
         }
         private static void OpenTaskManager()
         {
-            try { Process.Start(new ProcessStartInfo("taskmgr.exe") { UseShellExecute = true }); }
-            catch { /* ignore */ }
+            ShellLauncher.Open(null, "taskmgr.exe");
         }
 
         // ---- Devices ----------------------------------------------------- //
@@ -1335,12 +1402,7 @@ namespace B4Browse
         private static void OpenServicesConsole(Control owner)
         {
             // services.msc has no documented way to pre-select a service from the CLI; open the console.
-            try { Process.Start(new ProcessStartInfo("services.msc") { UseShellExecute = true }); }
-            catch (Exception ex)
-            {
-                CopyableMessageBox.Show(owner.FindForm(), "Could not open Services console: " + ex.Message,
-                    "Services", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            ShellLauncher.Open(owner, "services.msc");
         }
 
         private static void OpenServiceFolder(Control owner, ServiceInfo svc)
@@ -1463,15 +1525,7 @@ namespace B4Browse
             }
         }
 
-        private static void StartShell(Control owner, string target)
-        {
-            try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
-            catch (Exception ex)
-            {
-                CopyableMessageBox.Show(owner.FindForm(), $"Could not open '{target}': {ex.Message}",
-                    "Startup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
+        private static void StartShell(Control owner, string target) => ShellLauncher.Open(owner, target);
 
         // ---- Scheduled: Windows Task Scheduler entries ------------------- //
         public static Control BuildScheduled()
@@ -2252,8 +2306,7 @@ namespace B4Browse
 
         private static void OpenEventViewer()
         {
-            try { Process.Start(new ProcessStartInfo("eventvwr.msc") { UseShellExecute = true }); }
-            catch { /* ignore */ }
+            ShellLauncher.Open(null, "eventvwr.msc");
         }
 
         private static void ShowEventMenu(Control owner, EventItem e)
@@ -2593,6 +2646,8 @@ namespace B4Browse
                     Text = o => SafetyChecks.FormatBytes(P(o).Offset),
                     Sort = o => P(o).Offset },
                 new GridColumn { Header = "Flags", Width = 120, Text = o => P(o).Flags },
+                new GridColumn { Header = "BitLocker", Width = 80, Text = o => P(o).BitLocker,
+                    FilterKind = ColumnFilterKind.Dropdown },
                 new GridColumn { Header = "First seen", Width = 90,
                     Text = o => P(o).FirstSeen?.ToString("yyyy-MM-dd") ?? (P(o).DiskTracked ? "—" : "not tracked"),
                     Sort = o => P(o).FirstSeen ?? DateTime.MinValue },
@@ -3160,14 +3215,12 @@ namespace B4Browse
 
         private static void OpenAppsSettings()
         {
-            try { Process.Start(new ProcessStartInfo("ms-settings:appsfeatures") { UseShellExecute = true }); }
-            catch { /* ignore */ }
+            ShellLauncher.Open(null, "ms-settings:appsfeatures");
         }
 
         private static void OpenDeviceManager()
         {
-            try { Process.Start(new ProcessStartInfo("devmgmt.msc") { UseShellExecute = true }); }
-            catch { /* ignore */ }
+            ShellLauncher.Open(null, "devmgmt.msc");
         }
     }
 }

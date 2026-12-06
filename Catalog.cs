@@ -89,8 +89,8 @@ namespace B4Browse
 
             // -- Recent changes (vs the Patches baseline) --
             new() { Category = "Recent changes", Title = "Patches", Key = "patches",
-                    Banner = "Installed Windows patches", ReportTitle = "Patches",
-                    Producers = new Func<CheckGroup>[] { SafetyChecks.CheckPatches }, BuildView = TabViews.BuildPatches },
+                    Banner = "Installed and pending Windows patches", ReportTitle = "Patches",
+                    Producers = new Func<CheckGroup>[] { SafetyChecks.CheckPendingUpdates, SafetyChecks.CheckPatches }, BuildView = TabViews.BuildPatches },
             new() { Category = "Recent changes", Title = "Processes", Key = "processes",
                     Banner = "Running processes", ReportTitle = "Processes",
                     Producers = new Func<CheckGroup>[] { SafetyChecks.CheckProcesses }, BuildView = TabViews.BuildProcesses },

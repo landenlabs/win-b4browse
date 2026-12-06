@@ -177,7 +177,8 @@ namespace B4Browse
             "## 10. Windows Security Features\n" +
             "Confirms the OS defences are on: User Account Control, SmartScreen, Microsoft Defender (or another " +
             "registered antivirus) with its real-time protection and signature age, the firewall profiles, and " +
-            "Secure Boot. Anything core that is switched off is flagged.\n" +
+            "Secure Boot. On Windows 11 22H2 and later it also reports Smart App Control (On / Evaluation / Off) - " +
+            "which blocks untrusted apps outright, where SmartScreen only warns. Anything core that is switched off is flagged.\n" +
             "\n" +
             "## 11. Network Sniffers / Promiscuous Mode\n" +
             "Looks for local packet capture three ways: any adapter whose NDIS packet filter has the " +
@@ -292,6 +293,24 @@ namespace B4Browse
             "Read it two ways: that updates are arriving on a routine cadence (the sign of a healthy, " +
             "maintained system), and - just as useful - the date of the most recent few updates.\n" +
             "\n" +
+            "# Pending updates\n" +
+            "The panel above the list shows what Windows Update still has to do: when Windows last checked for " +
+            "updates, whether a restart is needed to finish installing, and how many updates are waiting. Each " +
+            "pending update is also listed at the top of the table. This reads the result of Windows' own last " +
+            "update check (no network traffic), so if that check is old, use Windows Update… and press " +
+            "Check for updates, then Refresh here.\n" +
+            "\n" +
+            "Driver updates are counted separately as optional and are hidden until you tick All: Windows " +
+            "Update's catalog lists every driver that matches your hardware - including older versions it will " +
+            "never offer - so they are not a sign of a missing patch.\n" +
+            "\n" +
+            "# Status colours\n" +
+            "- Pending - an applicable update that has not been downloaded yet (yellow; red when rated Critical).\n" +
+            "- Ready - downloaded and waiting to install, often until the next restart (yellow; red when Critical).\n" +
+            "- Optional - a driver update that matches this hardware (shown only with All ticked; not highlighted).\n" +
+            "- Recent - installed in the last 7 days (red).\n" +
+            "- Month - installed in the last 30 days (yellow).\n" +
+            "\n" +
             "# Use the latest patch date as a baseline\n" +
             "Each Windows update rewrites a batch of system files, so the date of the newest patch is a natural " +
             "\"known-good\" reference point: most of what changed on disk around then changed because Windows " +
@@ -307,8 +326,10 @@ namespace B4Browse
             "a tab by its date column floats anything newer than your patch baseline to the top.\n" +
             "\n" +
             "# Columns\n" +
-            "- Installed - date the update was applied.\n" +
+            "- Installed - date the update was applied (— for a pending update).\n" +
             "- HotFix ID - the KB identifier.\n" +
+            "- Severity  - Microsoft's security rating (Critical / Important / Moderate / Low) for a pending " +
+            "update, when it has one.\n" +
             "- Lookup    - click to open a web search for that KB. Windows' own per-update link (WMI " +
             "Caption) is often missing or points only at the support home page, so a search is used " +
             "instead because it reliably lands on a description of the update.\n" +
@@ -881,6 +902,11 @@ namespace B4Browse
             "type, size, position on the disk, and flags - including the hidden ones File Explorer never " +
             "shows: the EFI System Partition, Microsoft Reserved, and Recovery partitions. No administrator " +
             "rights are needed.\n" +
+            "\n" +
+            "The BitLocker column shows the drive-encryption state of each lettered volume (On, Off, " +
+            "Suspended, Encrypting, Decrypting, Locked) - the same state File Explorer's padlock icon shows. " +
+            "'Suspended' means the disk is encrypted but the key is temporarily stored in the clear (normally " +
+            "only during a firmware / Windows update). Partitions without a drive letter are left blank.\n" +
             "\n" +
             "# Why it matters (security)\n" +
             "- Bootkits (MITRE ATT&CK T1542.003) rewrite the boot sector or plant files on the EFI System " +

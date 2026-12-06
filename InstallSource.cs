@@ -53,10 +53,20 @@ namespace B4Browse
         /// <summary>Store "Downloads and updates" (library) page - where the user can force a Store update check.</summary>
         public const string StoreUpdatesUri = "ms-windows-store://downloadsandupdates";
 
-        /// <summary>This app's Store listing, addressed by package family name (no product ID needed).
-        /// Falls back to the updates page when unpackaged.</summary>
+        /// <summary>Partner Center Store ID. Assigned at name reservation and fixed for the life of the
+        /// listing (it survives updates, renames and resubmissions), so it is safe to hard-code.</summary>
+        public const string StoreProductId = "9PJ167823G8L";
+
+        /// <summary>Public Store listing as a web URL. Works for every install type: in a browser it shows
+        /// the listing and offers to open the Store app, and it still works where the Store app is removed.</summary>
+        public const string StoreWebUrl = "https://apps.microsoft.com/detail/" + StoreProductId;
+
+        /// <summary>This app's Store listing in the Store app, addressed by package family name when
+        /// packaged, otherwise by Store ID.</summary>
         public static string StoreListingUri =>
-            PackageFamilyName is { } pfn ? $"ms-windows-store://pdp/?PFN={Uri.EscapeDataString(pfn)}" : StoreUpdatesUri;
+            PackageFamilyName is { } pfn
+                ? $"ms-windows-store://pdp/?PFN={Uri.EscapeDataString(pfn)}"
+                : $"ms-windows-store://pdp/?ProductId={StoreProductId}";
 
         private static (InstallKind, string?) Detect()
         {

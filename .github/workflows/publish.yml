@@ -36,6 +36,11 @@ jobs:
         run: |
           dotnet publish -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:EnableCompressionInSingleFile=false /p:DebugType=none /p:DebugSymbols=false -o ./artifacts/win-x64
 
+      - name: Publish (arm64 self-contained single file)
+        # Feeds the arm64 MSIX only (the release exe / zip / MSI stay x64).
+        run: |
+          dotnet publish -c Release -r win-arm64 --self-contained true /p:PublishSingleFile=true /p:EnableCompressionInSingleFile=false /p:DebugType=none /p:DebugSymbols=false -o ./artifacts/win-arm64
+
       - name: Locate Windows SDK tools (makeappx, signtool)
         # The SDK is installed on windows-latest but its bin folder is not on PATH.
         shell: pwsh
@@ -57,12 +62,13 @@ jobs:
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CODE_SIGN_PFX_BASE64))
           $signtool = Get-Command signtool.exe -ErrorAction SilentlyContinue
           if (-not $signtool) { throw "signtool.exe not found on the runner." }
-          $exe = "./artifacts/win-x64/B4Browse.exe"
-          if (Test-Path $exe) {
-            & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:CODE_SIGN_PASSWORD /tr $env:TIMESTAMP_URL /td SHA256 $exe
-            if ($LASTEXITCODE -ne 0) { throw "signtool sign failed (exit $LASTEXITCODE) for $exe." }
-          } else {
-            Write-Host "Skipping sign: $exe not found"
+          foreach ($exe in './artifacts/win-x64/B4Browse.exe', './artifacts/win-arm64/B4Browse.exe') {
+            if (Test-Path $exe) {
+              & $signtool.FullName sign /fd SHA256 /f $pfx /p $env:CODE_SIGN_PASSWORD /tr $env:TIMESTAMP_URL /td SHA256 $exe
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed (exit $LASTEXITCODE) for $exe." }
+            } else {
+              Write-Host "Skipping sign: $exe not found"
+            }
           }
           Remove-Item $pfx -Force -ErrorAction SilentlyContinue
 
@@ -71,10 +77,10 @@ jobs:
         run: |
           Compress-Archive -Path ./artifacts/win-x64/B4Browse.exe -DestinationPath ./artifacts/B4Browse-win-x64-portable.zip -Force
 
-      - name: Create MSIX package (x64, for Microsoft Store upload)
+      - name: Create MSIX packages (x64 + arm64, for Microsoft Store upload)
         # Unsigned on purpose: the Store re-signs MSIX packages with Microsoft's certificate, and a
         # package signed with any other cert would have to match the Store-assigned Publisher anyway.
-        # Upload artifacts/msix/B4Browse-<ver>-x64.msix directly in Partner Center (no URL needed).
+        # Upload both artifacts/msix/B4Browse-<ver>-<arch>.msix directly in Partner Center (no URL needed).
         shell: pwsh
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
@@ -94,24 +100,28 @@ jobs:
             Write-Host '::warning::MSIX_IDENTITY_NAME / MSIX_PUBLISHER repo variables not set - MSIX uses placeholder identity and will be rejected by Partner Center.'
           }
 
-          $packageDir = Join-Path $msixdir 'package'
-          if (Test-Path $packageDir) { Remove-Item $packageDir -Recurse -Force }
-          New-Item -ItemType Directory -Path $packageDir | Out-Null
-
-          Copy-Item -Path ./artifacts/win-x64/* -Destination $packageDir -Recurse -Force
-          Copy-Item -Path ./.github/packaging/Assets -Destination $packageDir -Recurse -Force
-
           $template = Get-Content ./.github/packaging/AppxManifest.xml -Raw
-          $manifest = $template.Replace('{VERSION}', $msixVersion).
-            Replace('{IDENTITY_NAME}', [Security.SecurityElement]::Escape($idName)).
-            Replace('{PUBLISHER}', [Security.SecurityElement]::Escape($publisher)).
-            Replace('{PUBLISHER_DISPLAY_NAME}', [Security.SecurityElement]::Escape($pubName))
-          Set-Content (Join-Path $packageDir 'AppxManifest.xml') $manifest -Encoding utf8
 
-          $msixPath = Join-Path $msixdir "B4Browse-$version-x64.msix"
-          & makeappx.exe pack /o /d $packageDir /p $msixPath
-          if ($LASTEXITCODE -ne 0) { throw "makeappx failed (exit $LASTEXITCODE)." }
-          Write-Host "MSIX: $msixPath"
+          foreach ($arch in 'x64', 'arm64') {
+            $packageDir = Join-Path $msixdir "package-$arch"
+            if (Test-Path $packageDir) { Remove-Item $packageDir -Recurse -Force }
+            New-Item -ItemType Directory -Path $packageDir | Out-Null
+
+            Copy-Item -Path "./artifacts/win-$arch/*" -Destination $packageDir -Recurse -Force
+            Copy-Item -Path ./.github/packaging/Assets -Destination $packageDir -Recurse -Force
+
+            $manifest = $template.Replace('{VERSION}', $msixVersion).
+              Replace('{ARCH}', $arch).
+              Replace('{IDENTITY_NAME}', [Security.SecurityElement]::Escape($idName)).
+              Replace('{PUBLISHER}', [Security.SecurityElement]::Escape($publisher)).
+              Replace('{PUBLISHER_DISPLAY_NAME}', [Security.SecurityElement]::Escape($pubName))
+            Set-Content (Join-Path $packageDir 'AppxManifest.xml') $manifest -Encoding utf8
+
+            $msixPath = Join-Path $msixdir "B4Browse-$version-$arch.msix"
+            & makeappx.exe pack /o /d $packageDir /p $msixPath
+            if ($LASTEXITCODE -ne 0) { throw "makeappx failed for $arch (exit $LASTEXITCODE)." }
+            Write-Host "MSIX: $msixPath"
+          }
 
       - name: Install WiX toolset
         shell: pwsh

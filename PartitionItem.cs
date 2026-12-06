@@ -27,6 +27,7 @@ namespace B4Browse
         public long Offset;
         public bool IsHidden, IsSystem, IsBoot, IsActive;
         public bool IsWinRe;                // the partition Windows RE is registered on (ReAgent.xml)
+        public string BitLocker = "";       // On / Off / Suspended / Encrypting / ... ("" => no drive letter / unknown)
 
         /// <summary>Stable identity for the baseline: GPT partition GUID, or MBR disk-signature + offset.</summary>
         public string Key = "";

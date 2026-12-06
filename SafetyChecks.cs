@@ -412,6 +412,10 @@ namespace B4Browse
             // elsewhere, so only an explicit Off is a problem (this was a frequent false WARN).
             AddSmartScreen(group);
 
+            // Smart App Control (Windows 11 22H2+): blocks untrusted / unsigned apps outright,
+            // a stronger gate than SmartScreen's warning. Absent on older builds.
+            AddSmartAppControl(group);
+
             // -- Items gathered via a single PowerShell query --
             try
             {
@@ -735,6 +739,37 @@ $r | ConvertTo-Json -Compress -Depth 5
             int store = ReadHkcuDword(@"SOFTWARE\Microsoft\Windows\CurrentVersion\AppHost", "EnableWebContentEvaluation", -1);
             if (store == 0)
                 group.Add(CheckStatus.Warn, "SmartScreen (Store apps)", "Web-content evaluation disabled.");
+        }
+
+        /// <summary>
+        /// Reports Smart App Control (Windows 11 22H2, build 22621+). Unlike SmartScreen, which
+        /// warns, SAC blocks apps that are neither signed by a trusted publisher nor known-good
+        /// to Microsoft's cloud. State lives in <c>CI\Policy\VerifiedAndReputablePolicyState</c>:
+        /// 0 = Off, 1 = On (enforcing), 2 = Evaluation. Once turned Off it can only be re-enabled
+        /// by resetting / reinstalling Windows, so Off is Info (a deliberate, common choice), not a failure.
+        /// Nothing is added on OS builds that don't have the feature.
+        /// </summary>
+        private static void AddSmartAppControl(CheckGroup group)
+        {
+            if (Environment.OSVersion.Version.Build < 22621) return;
+            int state = ReadHklmDword(@"SYSTEM\CurrentControlSet\Control\CI\Policy", "VerifiedAndReputablePolicyState", -1);
+            switch (state)
+            {
+                case 1:
+                    group.Add(CheckStatus.Pass, "Smart App Control", "On - untrusted and unsigned apps are blocked.");
+                    break;
+                case 2:
+                    group.Add(CheckStatus.Info, "Smart App Control",
+                        "Evaluation mode - Windows is deciding whether to turn it on for this PC.");
+                    break;
+                case 0:
+                    group.Add(CheckStatus.Info, "Smart App Control",
+                        "Off - SmartScreen still warns on unrecognized apps (re-enabling requires a Windows reset).");
+                    break;
+                default:
+                    group.Add(CheckStatus.Info, "Smart App Control", "Not available on this installation.");
+                    break;
+            }
         }
 
         private static int ReadHklmDword(string subkey, string value, int fallback)

@@ -447,6 +447,11 @@ $r | ConvertTo-Json -Compress -Depth 5
                     if (vendor.Length > 0) line += $"   ({vendor})";
                     if (extra.Count > 0) line += "   - " + string.Join(", ", extra);
                     group.Add(CheckStatus.Info, "Wi-Fi access point (BSSID)", line);
+
+                    // Wi-Fi 6E/7 APs broadcast the same network on several bands from one box;
+                    // Windows lists those sibling radios. Same physical AP, so informational only.
+                    if (w.Colocated.Count > 0)
+                        group.Add(CheckStatus.Info, "Wi-Fi same-AP radios", string.Join(";  ", w.Colocated));
                 }
             }
 
@@ -952,6 +957,8 @@ $r | ConvertTo-Json -Compress -Depth 5
             public string Radio = "";       // e.g. "802.11ax"
             public string Band = "";        // e.g. "5 GHz"
             public string Channel = "";     // e.g. "44"
+            /// <summary>Other radios of the same AP (Wi-Fi 6E/7 multi-band), e.g. "72:62:8B:45:2C:E4 (5 GHz, ch 48)".</summary>
+            public List<string> Colocated = new();
         }
 
         /// <summary>
@@ -968,9 +975,26 @@ $r | ConvertTo-Json -Compress -Depth 5
             if (string.IsNullOrWhiteSpace(output)) return list;
 
             WlanInfo? cur = null;
+            bool inColocated = false;   // inside the indented "Colocated APs" sub-list
             foreach (var raw in output.Replace("\r\n", "\n").Split('\n'))
             {
                 string line = raw.Trim();
+
+                // Newer builds (Wi-Fi 6E/7) list the AP's other radios under "Colocated APs" as
+                // "BSSID: xx:..,  Band: 5 GHz,  Channel: 48". These are NOT the associated AP, so they
+                // must not be read as the BSSID field (older code did, showing the wrong radio).
+                if (line.StartsWith("COLOCATED", StringComparison.OrdinalIgnoreCase))
+                {
+                    inColocated = true;
+                    continue;
+                }
+                if (inColocated && cur != null && line.StartsWith("BSSID", StringComparison.OrdinalIgnoreCase) && line.Contains(','))
+                {
+                    cur.Colocated.Add(FormatColocated(line));
+                    continue;
+                }
+                inColocated = false;
+
                 int colon = line.IndexOf(':');
                 if (colon <= 0) continue;
 
@@ -988,7 +1012,7 @@ $r | ConvertTo-Json -Compress -Depth 5
                     continue;
                 }
 
-                bool isField = keyUp is "SSID" or "BSSID" or "SIGNAL" or "RADIO TYPE" or "BAND" or "CHANNEL";
+                bool isField = keyUp is "SSID" or "BSSID" or "AP BSSID" or "SIGNAL" or "RADIO TYPE" or "BAND" or "CHANNEL";
                 if (cur == null && (isField || val.EndsWith("%")))
                 {
                     cur = new WlanInfo();
@@ -999,7 +1023,8 @@ $r | ConvertTo-Json -Compress -Depth 5
                 switch (keyUp)
                 {
                     case "SSID":       cur.Ssid = val; break;
-                    case "BSSID":      cur.Bssid = val; break;
+                    case "BSSID":                                 // pre-6E builds
+                    case "AP BSSID":   cur.Bssid = val; break;   // Windows 11 24H2+
                     case "SIGNAL":     cur.Signal = val; break;
                     case "RADIO TYPE": cur.Radio = val; break;
                     case "BAND":       cur.Band = val; break;
@@ -1010,6 +1035,40 @@ $r | ConvertTo-Json -Compress -Depth 5
                 }
             }
             return list;
+        }
+
+        /// <summary>
+        /// The SSID of the first connected Wi-Fi interface, or null when there is none (wired only,
+        /// Wi-Fi off, hidden SSID, or the name withheld because location access is denied to desktop
+        /// apps on newer Windows 11 builds). Runs <c>netsh</c>, so call it off the UI thread.
+        /// </summary>
+        public static string? CurrentWifiSsid()
+        {
+            try
+            {
+                foreach (var w in QueryWlanInterfaces())
+                    if (w.Ssid.Length > 0) return w.Ssid;
+            }
+            catch { /* best effort - the status bar falls back to the plain text */ }
+            return null;
+        }
+
+        /// <summary>Turns a colocated-AP line ("BSSID: 72:62:..,  Band: 5 GHz,  Channel: 48") into
+        /// "72:62:8B:45:2C:E4 (5 GHz, ch 48)". Labels other than BSSID may be localized, so values are
+        /// taken positionally (MAC first, then any band / channel parts).</summary>
+        private static string FormatColocated(string line)
+        {
+            var parts = line.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            static string Val(string part) { int c = part.IndexOf(':'); return c >= 0 ? part[(c + 1)..].Trim() : part; }
+            string mac = parts.Length > 0 ? Val(parts[0]).ToUpperInvariant() : "";
+            var rest = new List<string>();
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string v = Val(parts[i]);
+                if (v.Length == 0) continue;
+                rest.Add(v.All(char.IsDigit) ? $"ch {v}" : v);
+            }
+            return rest.Count > 0 ? $"{mac} ({string.Join(", ", rest)})" : mac;
         }
 
         /// <summary>Returns the "AA-BB-CC" OUI prefix of a colon/dash MAC string, or "" if unparseable.</summary>

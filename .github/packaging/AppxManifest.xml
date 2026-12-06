@@ -2,6 +2,7 @@
 <!--
   MSIX manifest template. publish.yml substitutes the {TOKENS}:
     {VERSION}                - csproj <Version> + ".0"  (MSIX needs 4 parts)
+    {ARCH}                   - x64 or arm64 (one package per architecture)
     {IDENTITY_NAME}          - Partner Center > Product identity > Package/Identity/Name
     {PUBLISHER}              - Partner Center > Product identity > Package/Identity/Publisher (CN=...)
     {PUBLISHER_DISPLAY_NAME} - Partner Center > Product identity > Package/Properties/PublisherDisplayName
@@ -14,7 +15,7 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap rescap">
-  <Identity Name="{IDENTITY_NAME}" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
+  <Identity Name="{IDENTITY_NAME}" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="{ARCH}" />
   <Properties>
     <DisplayName>B4-Browse</DisplayName>
     <PublisherDisplayName>{PUBLISHER_DISPLAY_NAME}</PublisherDisplayName>

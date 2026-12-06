@@ -422,3 +422,15 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# MSIX / Microsoft Store packaging output (make-dist.ps1)
+*.msixbundle
+*.msixupload
+*.appxsym
+msix-layout/
+dist/
+dist-store/
+
+# Local working files
+PROFILE_DIR/
+*.zip

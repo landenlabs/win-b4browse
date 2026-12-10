@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MSIX manifest template. publish.yml substitutes the {TOKENS}:
-    {VERSION}                - csproj <Version> + ".0"  (MSIX needs 4 parts)
+    {VERSION}                - csproj <Version> as 4 numeric parts, e.g. 6.12.07 -> 6.12.7.0
     {ARCH}                   - x64 or arm64 (one package per architecture)
     {IDENTITY_NAME}          - Partner Center > Product identity > Package/Identity/Name
     {PUBLISHER}              - Partner Center > Product identity > Package/Identity/Publisher (CN=...)

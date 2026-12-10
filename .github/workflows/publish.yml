@@ -88,7 +88,12 @@ jobs:
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
         run: |
           $version = (Select-Xml -Path ./B4Browse.csproj -XPath '//Project/PropertyGroup/Version').Node.InnerText
-          $msixVersion = "$version.0"
+          # MSIX needs a 4-part numeric version, each part 0..65535 with no leading zeros
+          # ("6.12.07" -> "6.12.7.0"); pre-release/build suffixes are dropped. Same as make-dist.ps1.
+          $numeric = ($version -split '[-+]', 2)[0]
+          $parts = @($numeric.Split('.') | ForEach-Object { [int]$_ })
+          while ($parts.Count -lt 4) { $parts += 0 }
+          $msixVersion = ($parts[0..3]) -join '.'
           $msixdir = './artifacts/msix'
           New-Item -ItemType Directory -Path $msixdir -Force | Out-Null
 

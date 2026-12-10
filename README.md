@@ -2,7 +2,7 @@
 <table border="0">
   <tr>
     <td>
-      <!-- VERSION -->v6.12.07<br>
+      <!-- VERSION -->v6.12.08<br>
       <!-- DATE -->10-Dec-2026<br>
       Windows<br>
       <a href="https://landenlabs.com/index.html">Home</a>

@@ -21,6 +21,8 @@ namespace B4Browse
         public string Detail = "";        // wake source / shutdown reason (blank for most events)
 
         public int EventId;               // raw System-log event id (for correlating with power-events.ps1)
+        public long RecordId;             // unique EventRecordID in the System log (for the details lookup)
+        public string Provider = "";      // event provider (Kernel-Power, EventLog, ...)
 
         // Charging state captured in the event itself (Modern Standby 506/507 carry it). Blank for
         // events that don't record power state (classic sleep 42, resume 107, boot/shutdown).

@@ -1788,6 +1788,7 @@ namespace B4Browse
                     Sort = o => ((PowerEventRow)o).Time },
                 new GridColumn { Header = "Action", Width = 168,
                     Text = o => ((PowerEventRow)o).Action,
+                    Style = o => AwakeActionStyle(((PowerEventRow)o).Action),
                     FilterKind = ColumnFilterKind.Dropdown },
                 new GridColumn { Header = "Detail", Fill = 200,
                     Text = o => ((PowerEventRow)o).Detail,
@@ -1803,7 +1804,8 @@ namespace B4Browse
                     Sort = o => ((PowerEventRow)o).EventId,
                     FilterKind = ColumnFilterKind.Dropdown },
             };
-            return new SortableGrid("Refresh",
+            SortableGrid grid = null!;
+            grid = new SortableGrid("Refresh",
                 () => SafetyChecks.GetPowerEvents().Cast<object>().ToList(),
                 cols, defaultSortColumn: 2, defaultAscending: false,   // newest first by time
                 extraButtons: new (string, Action)[] { ("Event Viewer", OpenEventViewer) },
@@ -1820,7 +1822,95 @@ namespace B4Browse
                         ? $"{unexpected} unexpected power loss/shutdown"
                         : $"{rows.Count} event(s)";
                 },
-                severity: AwakeSeverity);
+                severity: AwakeSeverity,
+                onRowContext: o => ShowPowerEventMenu(grid, (PowerEventRow)o));
+            return grid;
+        }
+
+        // Awake series colours (light theme, dark theme) - shared by the calendar legend/counts and
+        // the Action-column tint so a row and its calendar dot always match.
+        private static readonly (Color Light, Color Dark) AwBoot       = (Color.FromArgb(0, 120, 212),   Color.FromArgb(96, 162, 250));
+        private static readonly (Color Light, Color Dark) AwWake       = (Color.FromArgb(16, 137, 62),   Color.FromArgb(90, 200, 100));
+        private static readonly (Color Light, Color Dark) AwSleep      = (Color.FromArgb(118, 84, 168),  Color.FromArgb(178, 148, 226));
+        private static readonly (Color Light, Color Dark) AwShutdown   = (Color.FromArgb(110, 110, 110), Color.FromArgb(170, 170, 170));
+        private static readonly (Color Light, Color Dark) AwUnexpected = (Color.FromArgb(200, 0, 0),     Color.FromArgb(240, 110, 110));
+
+        /// <summary>Action-cell tint: a soft background in the action's calendar colour (Boot blue,
+        /// Wake green, Sleep/Hibernate purple, Shutdown grey, Unexpected red) with the full-strength
+        /// colour as text in the light theme; in the dark theme a dim tint with normal text.</summary>
+        private static (Color, Color)? AwakeActionStyle(string action)
+        {
+            (Color Light, Color Dark)? c =
+                action.StartsWith("Unexpected", StringComparison.OrdinalIgnoreCase) ? AwUnexpected :
+                action.StartsWith("Boot", StringComparison.OrdinalIgnoreCase) ? AwBoot :
+                action.StartsWith("Wake", StringComparison.OrdinalIgnoreCase) ? AwWake :
+                action.StartsWith("Sleep", StringComparison.OrdinalIgnoreCase) ||
+                action.StartsWith("Hibernate", StringComparison.OrdinalIgnoreCase) ? AwSleep :
+                action.StartsWith("Shutdown", StringComparison.OrdinalIgnoreCase) ? AwShutdown :
+                null;
+            if (c is not { } k) return null;
+            return Theme.IsDark
+                ? (Blend(k.Dark, Theme.Surface, 0.30), Theme.Text)
+                : (Blend(k.Light, Color.White, 0.20), k.Light);
+        }
+
+        /// <summary>Mixes <paramref name="fg"/> over <paramref name="bg"/> at <paramref name="alpha"/> (0..1).</summary>
+        private static Color Blend(Color fg, Color bg, double alpha) => Color.FromArgb(
+            (int)Math.Round(fg.R * alpha + bg.R * (1 - alpha)),
+            (int)Math.Round(fg.G * alpha + bg.G * (1 - alpha)),
+            (int)Math.Round(fg.B * alpha + bg.B * (1 - alpha)));
+
+        private static void ShowPowerEventMenu(Control owner, PowerEventRow p)
+        {
+            var menu = new ContextMenuStrip();
+            var details = menu.Items.Add($"Show event details (Event ID {p.EventId})", null, async (_, _) =>
+            {
+                long id = p.RecordId;
+                string text = await Task.Run(() => SafetyChecks.GetEventRecordDetails("System", id));
+                ShowTextDialog(owner, $"Event {p.EventId} - {p.Action} - {p.TimeText}", text);
+            });
+            details.Enabled = p.RecordId > 0;
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Open Event Viewer", null, (_, _) => OpenEventViewer());
+            menu.Items.Add("Search web for this event", null, (_, _) =>
+            {
+                string q = HttpUtility.UrlEncode($"Windows event {p.EventId} {p.Provider}");
+                OpenBrowser($"https://www.google.com/search?q={q}");
+            });
+            menu.Show(Cursor.Position);
+        }
+
+        /// <summary>Modal, themed, read-only monospace text viewer with Copy / Close.</summary>
+        private static void ShowTextDialog(Control owner, string title, string text)
+        {
+            using var dlg = new Form
+            {
+                Text = title, Size = new Size(860, 600), StartPosition = FormStartPosition.CenterParent,
+                BackColor = Theme.Surface, ForeColor = Theme.Text, ShowInTaskbar = false,
+                Icon = owner?.FindForm()?.Icon, MinimizeBox = false,
+            };
+            var tb = new TextBox
+            {
+                Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false,
+                Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), Text = text,
+                BackColor = Theme.Surface, ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
+            };
+            var bar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft, AutoSize = true,
+                Padding = new Padding(6), BackColor = Theme.Toolbar,
+            };
+            var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.OK };
+            var copy = new Button { Text = "Copy", AutoSize = true };
+            copy.Click += (_, _) => { try { Clipboard.SetText(text); } catch { } };
+            bar.Controls.Add(close);
+            bar.Controls.Add(copy);
+            dlg.Controls.Add(tb);
+            dlg.Controls.Add(bar);
+            dlg.AcceptButton = close;
+            dlg.CancelButton = close;
+            dlg.Shown += (_, _) => { tb.SelectionStart = 0; tb.SelectionLength = 0; };
+            if (owner?.FindForm() is Form parent) dlg.ShowDialog(parent); else dlg.ShowDialog();
         }
 
         /// <summary>Awake calendar: per-day Boot / Wake / Sleep / Shutdown / Unexpected counts. One
@@ -1841,11 +1931,11 @@ namespace B4Browse
             },
             SeriesOrder = new[]
             {
-                new CalendarSeries("Boot",       Color.FromArgb(0, 120, 212),  Color.FromArgb(96, 162, 250)),
-                new CalendarSeries("Wake",       Color.FromArgb(16, 137, 62),  Color.FromArgb(90, 200, 100)),
-                new CalendarSeries("Sleep",      Color.FromArgb(118, 84, 168), Color.FromArgb(178, 148, 226)),
-                new CalendarSeries("Shutdown",   Color.FromArgb(110, 110, 110), Color.FromArgb(170, 170, 170)),
-                new CalendarSeries("Unexpected", Color.FromArgb(200, 0, 0),    Color.FromArgb(240, 110, 110), risk: true),
+                new CalendarSeries("Boot",       AwBoot.Light,       AwBoot.Dark),
+                new CalendarSeries("Wake",       AwWake.Light,       AwWake.Dark),
+                new CalendarSeries("Sleep",      AwSleep.Light,      AwSleep.Dark),
+                new CalendarSeries("Shutdown",   AwShutdown.Light,   AwShutdown.Dark),
+                new CalendarSeries("Unexpected", AwUnexpected.Light, AwUnexpected.Dark, risk: true),
             },
         };
 

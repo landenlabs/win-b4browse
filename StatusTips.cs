@@ -31,7 +31,7 @@ namespace B4Browse
             public bool StatusSection;                     // under a "# Status ..." / "# ... colours" heading
         }
 
-        private static readonly string[] Colours = { "red", "yellow", "orange", "green", "blue" };
+        private static readonly string[] Colours = { "red", "yellow", "orange", "green", "blue", "purple" };
         private static readonly Regex LabelSplit = new(@"^(.{1,50}?)\s+-\s+(.+)$", RegexOptions.Compiled);
         private static readonly Regex Paren = new(@"\(([^)]*)\)", RegexOptions.Compiled);
 
@@ -146,7 +146,8 @@ namespace B4Browse
             if (h < 38) return "orange";
             if (h < 75) return "yellow";
             if (h < 170) return "green";
-            if (h < 260) return "blue";
+            if (h < 255) return "blue";
+            if (h < 300) return "purple";
             return "red";
         }
 

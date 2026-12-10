@@ -693,6 +693,21 @@ namespace B4Browse
             "- Event ID - the raw System-log event id (1, 42, 107, 506/507, 12/13, 41, 6008 ...) for " +
             "correlating against Event Viewer or the power-events.ps1 helper script.\n" +
             "\n" +
+            "# Action colours\n" +
+            "The Action cell is tinted with the same colour the calendar uses for that kind of event:\n" +
+            "- Boot (blue) - Boot / Boot (log started): the machine started up (tinted blue).\n" +
+            "- Wake (green) - Wake / Wake (exit standby): resumed from sleep or Modern Standby (tinted green).\n" +
+            "- Sleep (purple) - Sleep / Sleep (modern standby) / Hibernate: entered a low-power state (tinted purple).\n" +
+            "- Shutdown (grey) - Shutdown / Shutdown (clean) / Shutdown (initiated): a clean power-off.\n" +
+            "- Unexpected (red) - Unexpected shutdown / Unexpected power loss: a dirty power-off - power " +
+            "loss, a long power-button hold, or a crash (tinted red).\n" +
+            "\n" +
+            "# Event details\n" +
+            "Right-click a row and choose 'Show event details' to see that exact event as logged - its " +
+            "full message, every EventData field (wake/sleep reason codes, battery capacity, AC state ...) " +
+            "and the raw XML - read directly from the Windows Event Log by the event's unique record id. " +
+            "The menu also opens Event Viewer or searches the web for the event id.\n" +
+            "\n" +
             "# Calendar\n" +
             "The Calendar button swaps the list for a month calendar with each day's count of Boot, Wake, " +
             "Sleep, Shutdown and Unexpected power-off; a day with an unexpected power-off is tinted. One " +

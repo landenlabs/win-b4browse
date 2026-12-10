@@ -29,6 +29,8 @@ namespace B4Browse
         {
             public DateTime Time;
             public int Id;
+            public long RecordId;           // unique EventRecordID (details lookup)
+            public string Provider = "";
             public string Action = "";      // human label for the transition
             public string Detail = "";      // wake source / shutdown reason
             public bool Unexpected;         // dirty power-off (41 / 6008)
@@ -56,6 +58,8 @@ namespace B4Browse
                     Action = e.Action,
                     Detail = e.Detail,
                     EventId = e.Id,
+                    RecordId = e.RecordId,
+                    Provider = e.Provider,
                     PowerText = e.PowerText,
                     BatteryPct = e.BatteryPct,
                     GapMin = gap,
@@ -106,6 +110,7 @@ try {{
       [pscustomobject]@{{
         Time=$_.TimeCreated.ToString('o')
         Id=[int]$_.Id
+        RecordId=[long]$_.RecordId
         Provider=[string]$_.ProviderName
         Target=$tgt
         Ac=$ac
@@ -121,8 +126,12 @@ try {{
                 if (!DateTime.TryParse(JStr(r, "Time"), null, DateTimeStyles.RoundtripKind, out var t)) continue;
                 DateTime time = t.Kind == DateTimeKind.Utc ? t.ToLocalTime() : t;
                 int id = JInt(r, "Id");
-                var pe = ClassifyPowerEvent(id, JStr(r, "Provider"), JStr(r, "Msg"), JStr(r, "Target"), time);
+                string provider = JStr(r, "Provider");
+                var pe = ClassifyPowerEvent(id, provider, JStr(r, "Msg"), JStr(r, "Target"), time);
                 if (pe == null) continue;
+                pe.Provider = provider;
+                if (r.TryGetProperty("RecordId", out var rid) && rid.TryGetInt64(out long recordId))
+                    pe.RecordId = recordId;
                 (pe.PowerText, pe.BatteryPct) = MakePowerState(id, JStr(r, "Ac"), JStr(r, "BattCur"), JStr(r, "BattFull"));
                 list.Add(pe);
             }

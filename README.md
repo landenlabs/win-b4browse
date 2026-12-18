@@ -2,8 +2,8 @@
 <table border="0">
   <tr>
     <td>
-      <!-- VERSION -->v6.12.08<br>
-      <!-- DATE -->10-Dec-2026<br>
+      <!-- VERSION -->v6.12.15<br>
+      <!-- DATE -->18-Dec-2026<br>
       Windows<br>
       <a href="https://landenlabs.com/index.html">Home</a>
     </td>

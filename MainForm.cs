@@ -309,7 +309,11 @@ namespace B4Browse
             var aboutNode = new TreeNode("About") { Tag = AboutNavTag };
             if (lastCat != null) lastCat.Nodes.Add(aboutNode); else _nav.Nodes.Add(aboutNode);
             _nav.ExpandAll();
-            _nav.ShowNodeToolTips = true;
+            // Native node tooltips only fire over the node's text; instead track the row under
+            // the cursor ourselves so hovering anywhere across the row's full width shows its tip.
+            _nav.ShowNodeToolTips = false;
+            _nav.MouseMove += Nav_MouseMove;
+            _nav.MouseLeave += (_, _) => { _navHoverNode = null; _navTip.Hide(_nav); };
             UpdateNavTooltips();
 
             // "Run as Admin" call-out at the top of the panel when not elevated. Neutral by
@@ -869,6 +873,30 @@ namespace B4Browse
             if (counts is not { } c) return title;
             string items = $"{c.Total} {(c.Total == 1 ? "item" : "items")}";
             return c.Risk > 0 ? $"{title} {items}, {c.Risk} to review" : $"{title} {items}";
+        }
+
+        private readonly ToolTip _navTip = new() { ShowAlways = true };
+        private TreeNode? _navHoverNode;
+
+        /// <summary>The nav row whose vertical band contains <paramref name="y"/> (any x).</summary>
+        private TreeNode? NavNodeAtY(int y)
+        {
+            for (var n = _nav.TopNode; n != null; n = n.NextVisibleNode)
+            {
+                var b = n.Bounds;
+                if (b.Top > _nav.ClientSize.Height) break;
+                if (y >= b.Top && y < b.Bottom) return n;
+            }
+            return null;
+        }
+
+        private void Nav_MouseMove(object? sender, MouseEventArgs e)
+        {
+            var node = NavNodeAtY(e.Y);
+            if (node == _navHoverNode) return;
+            _navHoverNode = node;
+            if (node == null || string.IsNullOrEmpty(node.ToolTipText)) { _navTip.Hide(_nav); return; }
+            _navTip.Show(node.ToolTipText, _nav, e.X + 12, node.Bounds.Bottom + 2, 8000);
         }
 
         /// <summary>Refreshes every nav row's hover text from the current section counts.</summary>

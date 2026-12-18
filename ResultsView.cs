@@ -62,6 +62,18 @@ namespace B4Browse
         }
         private readonly List<LinkRegion> _links = new();
 
+        // The "[ PASS ]" / "[ WARN ]" ... tag at the left of each result row: its char range and
+        // the hover text explaining that status for that row.
+        private sealed class TagRegion
+        {
+            public int Start;
+            public int End;
+            public string Tip = "";
+        }
+        private readonly List<TagRegion> _tags = new();
+        private readonly ToolTip _tagTip = new() { ShowAlways = true };
+        private TagRegion? _hoverTag;
+
         /// <summary>
         /// Per-section "open the relevant control panel" links, keyed by a substring of the
         /// section heading. Lets the user jump straight to where a flagged setting is changed.
@@ -182,6 +194,8 @@ namespace B4Browse
             _topPanel = top;
             _output.MouseDown += Output_MouseDown;
             _output.MouseMove += Output_MouseMove;
+            _output.MouseLeave += (_, _) => { _hoverTag = null; _tagTip.Hide(_output); };
+            Disposed += (_, _) => _tagTip.Dispose();
 
             Controls.Add(_output);
             Controls.Add(top);
@@ -230,6 +244,7 @@ namespace B4Browse
         {
             _output.Clear();
             _links.Clear();
+            ClearTags();
             if (_networkBlocked) { RenderNetworkWarning(); return; }
             foreach (var g in _lastGroups) RenderGroup(g);
         }
@@ -248,6 +263,7 @@ namespace B4Browse
             _output.Clear();
             _lastGroups = new List<CheckGroup>();
             _links.Clear();
+            ClearTags();
 
             // Network-dependent tabs short-circuit when the machine is offline: skip every
             // check and show a single warning with a link to the Windows network settings.
@@ -368,13 +384,53 @@ namespace B4Browse
                     CheckStatus.Fail => "[ FAIL ]",
                     _ => "[ INFO ]",
                 };
-                Append(tag + "  ", ColorFor(r.Status), FontStyle.Bold);
+                int tagStart = _output.TextLength;
+                Append(tag, ColorFor(r.Status), FontStyle.Bold);
+                _tags.Add(new TagRegion { Start = tagStart, End = _output.TextLength, Tip = TagTip(r, group.Title) });
+                Append("  ", ColorFor(r.Status), FontStyle.Bold);
                 Append(r.Name, ColorText, FontStyle.Bold);
                 if (!string.IsNullOrEmpty(r.Detail))
                     Append("  -  " + r.Detail, ColorInfo);
                 AppendLine("");
             }
             AppendLine("");
+        }
+
+        /// <summary>General meaning of each status (mirrors the help text's legend).</summary>
+        private static string StatusMeaning(CheckStatus s) => s switch
+        {
+            CheckStatus.Pass => "PASS - the check looks healthy.",
+            CheckStatus.Warn => "WARN - worth a look; not necessarily a problem.",
+            CheckStatus.Fail => "FAIL - a strong indicator something is wrong; the overall verdict turns red.",
+            _ => "INFO - context rather than a pass/fail (baseline data such as the adapter list).",
+        };
+
+        /// <summary>Hover text for a row's status tag: the status meaning plus which check it grades.</summary>
+        private static string TagTip(CheckResult r, string groupTitle)
+        {
+            string subject = string.IsNullOrWhiteSpace(r.Name) ? groupTitle : $"{groupTitle}: {r.Name}";
+            string verdict = r.Status switch
+            {
+                CheckStatus.Pass => "This check passed - no action needed.",
+                CheckStatus.Warn => "Review the detail on this row; it may be expected on your setup.",
+                CheckStatus.Fail => "Investigate this row before browsing.",
+                _ => "Shown for reference only; it does not affect the verdict.",
+            };
+            return $"{StatusMeaning(r.Status)}\r\n\r\n{subject}\r\n{verdict}";
+        }
+
+        private void ClearTags()
+        {
+            _tags.Clear();
+            _hoverTag = null;
+            _tagTip.Hide(_output);
+        }
+
+        private TagRegion? TagAt(Point p)
+        {
+            foreach (var t in _tags)
+                if (IsOverLink(p, t.Start, t.End)) return t;
+            return null;
         }
 
         private static Color ColorFor(CheckStatus s) => s switch
@@ -526,7 +582,16 @@ namespace B4Browse
         }
 
         private void Output_MouseMove(object? sender, MouseEventArgs e)
-            => _output.Cursor = LinkAt(e.Location) != null ? Cursors.Hand : Cursors.IBeam;
+        {
+            _output.Cursor = LinkAt(e.Location) != null ? Cursors.Hand : Cursors.IBeam;
+
+            // Status-tag hover: show the tip once per tag entered, hide on leaving it.
+            var tag = TagAt(e.Location);
+            if (tag == _hoverTag) return;
+            _hoverTag = tag;
+            if (tag == null) { _tagTip.Hide(_output); return; }
+            _tagTip.Show(tag.Tip, _output, e.X + 12, e.Y + 18, 15000);
+        }
 
         /// <summary>Opens a settings URI / control panel (e.g. ms-settings:, windowsdefender:, ncpa.cpl).</summary>
         private void OpenUri(string uri)
